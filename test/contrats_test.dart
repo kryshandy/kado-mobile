@@ -56,6 +56,11 @@ void main() {
     expect([for (final p in listes['partage']) if (!sources['lib/ecrans/profil.dart']!.contains("'$p'")) p], isEmpty);
   });
 
+  test('connaît chaque fréquence, et chaque événement d’activité', () {
+    final texte = sources.values.join();
+    expect([for (final c in [...listes['frequence'], ...listes['evenement']]) if (!texte.contains("'$c'")) c], isEmpty);
+  });
+
   test('porte les couleurs de la marque', () {
     final c = jsonDecode(lire('contrats/marque.json'))['couleurs'];
     expect({
