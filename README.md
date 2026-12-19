@@ -1,15 +1,85 @@
 # Kado mobile
 
-Application Flutter des clients et des caissiers. Un employé arrive sur la caisse, un client sur ses cartes.
+Application Android et iPhone pour les clients et la caisse. Un employé arrive sur la caisse, un client sur ses cartes. Les règles, l'équipe et l'administration se gèrent sur le site.
 
-- `lib/coeur` : chiffrement des QR, coffre du téléphone, appels au serveur, ventes et tickets sans réseau.
-- `lib/interface` : marque et éléments communs.
-- `lib/ecrans` : connexion, client, profil, caisse.
+Flutter 3.44, Dart 3.12. Les autres projets : [kado-backend](https://github.com/kryshandy/kado-backend) et [kado-web](https://github.com/kryshandy/kado-web).
 
-Gérer les règles, l'équipe et l'administration se fait sur le site.
+## Installer
 
-Installation et publication : [docs/mise-en-service.md](../docs/mise-en-service.md)
+Il faut Flutter, et [kado-backend](https://github.com/kryshandy/kado-backend) lancé sur le port 8000.
 
-## Rester synchronisé
+```powershell
+flutter pub get
+```
 
-Les échanges entre les trois projets sont décrits dans [contrats/README.md](contrats/README.md). Les tests échouent dès qu’une route, un code ou une réponse ne correspond plus.
+Avec un émulateur Android ouvert :
+
+```powershell
+flutter run
+```
+
+Sur un vrai téléphone, donnez l'adresse de l'ordinateur sur le même Wi-Fi, et ajoutez-la dans `ALLOWED_HOSTS` du serveur :
+
+```powershell
+flutter run --dart-define=KADO_API=http://192.168.1.20:8000
+```
+
+Sans `KADO_API`, l'application cherche `http://10.0.2.2:8000`, l'adresse de votre ordinateur vue par l'émulateur. Une version publiée refuse une adresse sans `https`.
+
+## Où se trouve quoi
+
+| Fichier | Contenu |
+|---|---|
+| `lib/main.dart` | Démarrage, choix entre caisse et cartes, envoi toutes les 30 secondes |
+| `lib/coeur/api.dart` | Appels au serveur, renouvellement de session |
+| `lib/coeur/coffre.dart` | Coffre du téléphone (Keystore, trousseau) |
+| `lib/coeur/jetons.dart` | Chiffrement et signature des QR |
+| `lib/coeur/horsligne.dart` | Ventes et tickets gardés sans réseau |
+| `lib/coeur/session.dart` | Utilisateur connecté et synchronisation |
+| `lib/interface` | Marque, scanner, éléments communs |
+| `lib/ecrans` | Connexion, client, profil, caisse |
+| `contrats` | Copie de ce que promet le serveur. Ne pas modifier ici |
+
+## Règles à ne jamais casser
+
+1. **Aucun secret du serveur dans l'application.** Tout le monde peut l'ouvrir et l'étudier.
+2. **Ne jamais afficher un point que le serveur n'a pas confirmé.**
+3. **Les clés de l'appareil restent dans le coffre du téléphone**, jamais dans un fichier ni dans une sauvegarde.
+4. **Un bouton se bloque pendant l'envoi.** Utilisez `Bouton`, pas un bouton brut.
+5. **Tout écran doit tenir sur 320 points de large avec un texte agrandi une fois et demie.** Les tests le vérifient.
+
+## Tester
+
+```powershell
+flutter analyze
+```
+
+```powershell
+flutter test
+```
+
+Les tests affichent les écrans avec de vraies réponses du serveur, enregistrées dans `contrats/reponses.json`.
+
+## Rester synchronisé avec le serveur
+
+Le dossier `contrats` est copié depuis le backend par `python manage.py contrats`. Si un test de contrat échoue, le serveur a changé : adaptez l'application, pas le contrat. Marche complète : [contrats/README.md](contrats/README.md).
+
+Une application installée n'est pas mise à jour le jour même. Le serveur doit donc garder les anciennes routes tant que d'anciennes versions circulent.
+
+## Publier sur Android
+
+Créez la clé de signature, gardez-en une copie hors de l'ordinateur, puis écrivez `android/key.properties` avec `storeFile`, `storePassword`, `keyAlias` et `keyPassword`. Ce fichier n'entre jamais dans Git.
+
+Augmentez `version` dans `pubspec.yaml`, puis :
+
+```powershell
+flutter build appbundle --release --obfuscate --split-debug-info=symboles --dart-define=KADO_API=https://votre-adresse
+```
+
+Gardez le dossier `symboles` de chaque version : il sert à lire les rapports d'erreur.
+
+L'iPhone demande un Mac avec Xcode, ou un service de construction en ligne, et un compte développeur Apple.
+
+## Commits
+
+Une phrase qui commence par un verbe au présent : « Ajoute… », « Corrige… », « Documente… ». Un sujet par commit.

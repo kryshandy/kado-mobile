@@ -60,7 +60,7 @@ final themeKado = () {
   );
 }();
 
-/// Ruban et boucles du logo, tracés dans un carré de 100 (branding/logo/kado-symbole.svg).
+/// Ruban et boucles du logo, tracés dans un carré de 100.
 Path _boucles() => Path()
   ..moveTo(37, 50)..cubicTo(37, 29, 52, 16, 82, 16)..cubicTo(82, 37, 66, 50, 37, 50)..close()
   ..moveTo(37, 50)..cubicTo(66, 50, 82, 63, 82, 84)..cubicTo(52, 84, 37, 71, 37, 50)..close();
