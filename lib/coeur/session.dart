@@ -4,14 +4,17 @@ import 'package:flutter/foundation.dart';
 
 import 'api.dart';
 import 'horsligne.dart';
+import 'systeme.dart';
+import 'veille.dart';
 
 class Session extends ChangeNotifier {
-  Session(this.api) : horsLigne = HorsLigne(api) {
+  Session(this.api, [Systeme? systeme]) : horsLigne = HorsLigne(api), veille = Veille(api, systeme) {
     api.surDeconnexion = oublier;
   }
 
   final Api api;
   final HorsLigne horsLigne;
+  final Veille veille;
   Map<String, dynamic>? moi;
   bool pret = false;
   final annonces = StreamController<String>.broadcast();
@@ -25,6 +28,7 @@ class Session extends ChangeNotifier {
     api.commerce = emploi?['merchantId'];
     pret = true;
     notifyListeners();
+    await veille.preparer();
     if (moi != null) await actualiser();
   }
 
@@ -57,6 +61,9 @@ class Session extends ChangeNotifier {
     } on ErreurKado catch (_) {
       // Hors réseau : on réessaiera. Session fermée : oublier() est déjà passé par là.
     }
+    if (moi == null) return;
+    await veille.rafraichir(compte); // même sans réseau : la dernière copie suffit pour programmer la suite
+    notifyListeners();
   }
 
   /// Toutes les 30 secondes : ne parle au serveur que si quelque chose attend.
@@ -73,12 +80,20 @@ class Session extends ChangeNotifier {
     }
   }
 
+  /// Change un réglage des rappels, puis reprogramme tout de suite le téléphone.
+  Future<void> regler(Map<String, Object> choix) async {
+    await api.appeler('PATCH', '/me/reminders', choix);
+    await veille.rafraichir(compte);
+    notifyListeners();
+  }
+
   Future<void> oublier() async {
     await api.oublier();
     await api.coffre.retirer('session');
     await api.coffre.retirerDebut('copie|');
     moi = null;
     notifyListeners();
+    await veille.oublier();
   }
 
   Future<void> quitter() async {

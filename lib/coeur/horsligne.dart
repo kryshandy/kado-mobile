@@ -106,12 +106,10 @@ class HorsLigne {
       await oublierTicket(compte, jeton);
       return gain;
     } on ErreurKado catch (e) {
-      if (!_aRetenter(e)) await oublierTicket(compte, jeton);
+      if (!e.aRetenter) await oublierTicket(compte, jeton);
       rethrow;
     }
   }
-
-  static bool _aRetenter(ErreurKado e) => e.horsReseau || const ['UNAUTHENTICATED', 'TOO_MANY_REQUESTS', 'INTERNAL'].contains(e.code);
 
   /// Réclame les tickets gardés et rend un message pour chacun.
   Future<List<String>> reclamerTickets(String compte) async {
@@ -121,7 +119,7 @@ class HorsLigne {
         final gain = await reclamer(compte, jeton);
         bilans.add('Votre ticket de ${gain['merchant']['name']} est ajouté.');
       } on ErreurKado catch (e) {
-        if (_aRetenter(e)) break;
+        if (e.aRetenter) break;
         bilans.add(e.message);
       }
     }

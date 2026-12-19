@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'coeur/api.dart';
 import 'coeur/coffre.dart';
 import 'coeur/session.dart';
+import 'coeur/systeme.dart';
 import 'ecrans/caisse.dart';
 import 'ecrans/client.dart';
 import 'ecrans/connexion.dart';
@@ -14,7 +15,7 @@ import 'interface/marque.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(Application(session: Session(Api(Coffre()))..demarrer()));
+  runApp(Application(session: Session(Api(Coffre()), Systeme())..demarrer()));
 }
 
 class Application extends StatefulWidget {
@@ -26,6 +27,7 @@ class Application extends StatefulWidget {
 
 class _ApplicationState extends State<Application> with WidgetsBindingObserver {
   final _messages = GlobalKey<ScaffoldMessengerState>();
+  final _pages = GlobalKey<NavigatorState>();
   late final Timer _minuterie;
 
   @override
@@ -34,10 +36,25 @@ class _ApplicationState extends State<Application> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _minuterie = Timer.periodic(const Duration(seconds: 30), (_) => widget.session.synchroniser());
     widget.session.annonces.stream.listen((t) => _messages.currentState?.showSnackBar(SnackBar(content: Text(t))));
+    widget.session.addListener(_ouvrirRappel);
+    widget.session.veille.ouverture.addListener(_ouvrirRappel);
+  }
+
+  /// Notification touchée : on attend que la session soit lue, puis on montre la bonne page.
+  void _ouvrirRappel() {
+    final ouverture = widget.session.veille.ouverture;
+    if (ouverture.value == null || !widget.session.pret || widget.session.moi == null) return;
+    final page = pageDeRappel(ouverture.value!);
+    ouverture.value = null;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) => _pages.currentState?.push(MaterialPageRoute<void>(builder: (_) => page)))
+      ..scheduleFrame();
   }
 
   @override
   void dispose() {
+    widget.session.removeListener(_ouvrirRappel);
+    widget.session.veille.ouverture.removeListener(_ouvrirRappel);
     _minuterie.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -55,6 +72,7 @@ class _ApplicationState extends State<Application> with WidgetsBindingObserver {
           title: 'Kado',
           theme: themeKado,
           scaffoldMessengerKey: _messages,
+          navigatorKey: _pages,
           debugShowCheckedModeBanner: false,
           locale: const Locale('fr'),
           supportedLocales: const [Locale('fr')],

@@ -80,6 +80,11 @@ void main() {
     await toucher(t, find.text('Cadeaux'));
     expect(find.textContaining('un cadeau', skipOffstage: false), findsWidgets);
     await toucher(t, find.text('Profil'));
+    await toucher(t, find.text('Mes rappels'));
+    expect(find.textContaining('Un cadeau vous attend', skipOffstage: false), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Garder mon activité'), 200, scrollable: find.byType(Scrollable).last);
+    t.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await passer(t);
     await t.scrollUntilVisible(find.text('Appareil de test'), 200, scrollable: find.byType(Scrollable).first);
     await fermer(t);
   });

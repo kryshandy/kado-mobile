@@ -3,10 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../coeur/api.dart';
+import '../coeur/rappels.dart' show distance, ecrireDistance;
+import '../coeur/systeme.dart' show Point;
 import '../interface/communs.dart';
 import '../interface/marque.dart';
 import '../interface/scanner.dart';
 import 'profil.dart';
+import 'rappels.dart';
 
 class Client extends StatefulWidget {
   const Client({super.key, this.versCaisse});
@@ -45,6 +48,9 @@ class _ClientState extends State<Client> {
   }
 }
 
+/// Page ouverte par une notification : une carte, sinon les cadeaux.
+Widget pageDeRappel(String chemin) => chemin.startsWith('/app/cartes/') ? _Detail({'id': chemin.split('/').last}) : const _PageCadeaux();
+
 List<Map> cadeauxDe(List cartes) =>
     [for (final c in cartes) for (final r in c['rewards']) <String, dynamic>{...r, 'commerce': c['merchant']}]..sort((a, b) => a['expiresAt'].compareTo(b['expiresAt']));
 
@@ -72,6 +78,8 @@ class _Cartes extends StatelessWidget {
         if (cadeaux.isNotEmpty)
           Avis(Icons.card_giftcard, cadeaux.length > 1 ? '${cadeaux.length} cadeaux vous attendent' : '${cadeaux[0]['label']} chez ${cadeaux[0]['commerce']['name']}',
               toucher: () => ouvrirPage(context, const _PageCadeaux())),
+        if (cartes.isNotEmpty && session.veille.proposer)
+          Avis(Icons.notifications_none, 'Être prévenu avant qu’un cadeau expire', toucher: () => ouvrirPage(context, const Rappels())),
         for (final c in cartes)
           Carte(commerce: c['merchant'], programme: (c['programs'] as List).firstOrNull, toucher: () => ouvrirPage(context, _Detail(c['merchant']))),
         if (cartes.isEmpty) const _Vide('Votre première carte arrive au premier scan', 'Après un achat, scannez le code affiché par le commerçant. Vous pouvez aussi choisir une boutique dans « Découvrir ».'),
@@ -85,7 +93,7 @@ class _Detail extends StatelessWidget {
   final Map commerce;
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(commerce['name'])),
+        appBar: AppBar(title: Text(commerce['name'] ?? 'Ma carte')),
         body: Lecture('/me/cards', montrer: (context, cartes, _) {
           final carte = (cartes as List).where((c) => c['merchant']['id'] == commerce['id']).firstOrNull;
           if (carte == null) return const [_Vide('Carte introuvable', 'Elle n’est plus dans votre compte.')];
@@ -93,10 +101,10 @@ class _Detail extends StatelessWidget {
             for (final p in carte['programs'].isEmpty ? [null] : carte['programs']) Carte(commerce: carte['merchant'], programme: p),
             for (final r in carte['rewards'])
               Avis(Icons.card_giftcard, '${r['label']}, jusqu’au ${jour(r['expiresAt'])}', toucher: () => ouvrirPage(context, Cadeau(r['id']))),
-            Panneau(toucher: () => ouvrirPage(context, Partage(commerce)), enfants: [
+            Panneau(toucher: () => ouvrirPage(context, Partage(carte['merchant'])), enfants: [
               Rangee(debut: const Icon(Icons.lock_outline), titre: 'Ce que cette boutique sait de vous', sous: 'Vous êtes le client n° ${carte['clientNumber']}. Choisir ce que vous partagez.', fin: const Icon(Icons.chevron_right)),
             ]),
-            Panneau(toucher: () => ouvrirPage(context, _Achats(commerce)), enfants: const [Rangee(debut: Icon(Icons.receipt_long_outlined), titre: 'Mes achats ici', fin: Icon(Icons.chevron_right))]),
+            Panneau(toucher: () => ouvrirPage(context, _Achats(carte['merchant'])), enfants: const [Rangee(debut: Icon(Icons.receipt_long_outlined), titre: 'Mes achats ici', fin: Icon(Icons.chevron_right))]),
           ];
         }),
       );
@@ -327,6 +335,7 @@ class _Decouvrir extends StatefulWidget {
 
 class _DecouvrirState extends State<_Decouvrir> {
   String _recherche = '';
+  Point? _ici;
   final _ajoutees = <String>{};
 
   @override
@@ -344,9 +353,21 @@ class _DecouvrirState extends State<_Decouvrir> {
     }
   }
 
+  /// Le magasin le plus proche de cette boutique, parmi ceux qui ont une position.
+  ({Map magasin, double? metres})? _proche(Map boutique) {
+    ({Map magasin, double? metres})? proche;
+    for (final m in boutique['stores']) {
+      if (m['latitude'] == null) continue;
+      final metres = _ici == null ? null : distance(_ici!.latitude, _ici!.longitude, m['latitude'], m['longitude']);
+      if (proche == null || metres != null && metres < proche.metres!) proche = (magasin: m, metres: metres);
+    }
+    return proche;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final api = Kado.de(context).api;
+    final session = Kado.de(context);
+    final api = session.api, systeme = session.veille.systeme;
     return Column(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -354,13 +375,28 @@ class _DecouvrirState extends State<_Decouvrir> {
       ),
       Expanded(
         child: Lecture('/shops', montrer: (context, boutiques, _) {
-          final trouvees = (boutiques as List).where((b) => [b['name'], b['sector'], for (final s in b['stores']) s['address']].join(' ').toLowerCase().contains(_recherche));
+          final trouvees = [
+            for (final b in boutiques)
+              if ([b['name'], b['sector'], for (final s in b['stores']) s['address']].join(' ').toLowerCase().contains(_recherche)) (b: b as Map, proche: _proche(b)),
+          ];
+          if (_ici != null) trouvees.sort((x, y) => (x.proche?.metres ?? double.infinity).compareTo(y.proche?.metres ?? double.infinity));
           if (trouvees.isEmpty) return const [_Vide('Aucun commerce ne correspond', 'Essayez un autre mot.')];
           return [
-            for (final b in trouvees)
+            if (systeme != null && _ici == null)
+              Bouton('Autour de moi', genre: Genre.second, icone: Icons.place_outlined, action: () async {
+                final ici = await systeme.position();
+                if (mounted) setState(() => _ici = ici);
+              }),
+            for (final (:b, :proche) in trouvees)
               Panneau(enfants: [
-                Rangee(debut: Pastille(b), titre: b['name'], sous: [b['sector'], for (final s in (b['stores'] as List).take(1)) if ((s['address'] ?? '') != '') s['address']].join(', ')),
+                Rangee(debut: Pastille(b), titre: b['name'], sous: [
+                  b['sector'],
+                  for (final s in [?proche?.magasin ?? (b['stores'] as List).firstOrNull]) if ((s['address'] ?? '') != '') s['address'],
+                  if (proche?.metres != null) 'à ${ecrireDistance(proche!.metres!)}',
+                ].join(', ')),
                 for (final o in b['offers']) Text(souder(o), style: const TextStyle(color: Couleurs.ambre, fontWeight: FontWeight.w500)),
+                if (proche != null && systeme != null)
+                  Bouton('Y aller', genre: Genre.second, icone: Icons.directions_outlined, action: () => systeme.itineraire(proche.magasin['latitude'], proche.magasin['longitude'])),
                 _ajoutees.contains(b['id'])
                     ? const Row(spacing: 8, children: [Icon(Icons.check_circle, color: Couleurs.vertActif), Flexible(child: Text('Dans mes cartes'))])
                     : Bouton('Ajouter la carte', genre: Genre.second, action: () async {

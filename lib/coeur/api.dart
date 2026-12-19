@@ -14,6 +14,9 @@ class ErreurKado implements Exception {
   const ErreurKado(this.code, this.message);
   final String code, message;
   bool get horsReseau => code == 'HORS_RESEAU';
+
+  /// Vrai si la même demande peut réussir plus tard : à garder. Sinon le serveur l'a refusée pour de bon.
+  bool get aRetenter => horsReseau || const ['UNAUTHENTICATED', 'TOO_MANY_REQUESTS', 'INTERNAL'].contains(code);
   @override
   String toString() => message;
 }

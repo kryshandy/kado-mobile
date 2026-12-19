@@ -5,6 +5,7 @@ import 'dart:convert';
 import '../coeur/api.dart';
 import '../interface/communs.dart';
 import '../interface/marque.dart';
+import 'rappels.dart';
 
 const _groupes = [
   ('Pour vous reconnaître', [
@@ -15,7 +16,7 @@ const _groupes = [
     ('SEX', 'Femme ou homme', null),
   ]),
   ('Pour vous écrire', [
-    ('NOTIFICATIONS', 'Notifications', 'Offres et cadeaux qui expirent'),
+    ('NOTIFICATIONS', 'Notifications', 'Rappels et cadeaux qui expirent'),
     ('SMS', 'SMS', 'Kado l’envoie, votre numéro reste caché'),
     ('WHATSAPP', 'WhatsApp', 'Kado l’envoie, votre numéro reste caché'),
   ]),
@@ -128,6 +129,7 @@ class Profil extends StatelessWidget {
           Panneau(toucher: () => ouvrirPage(context, const _Informations()), enfants: [
             Rangee(debut: const CircleAvatar(backgroundColor: Couleurs.menthe, foregroundColor: Couleurs.vert, child: Icon(Icons.person)), titre: nom.isEmpty ? 'Mes informations' : nom, sous: telephone(moi['phone']), fin: const Icon(Icons.chevron_right)),
           ]),
+          Panneau(toucher: () => ouvrirPage(context, const Rappels()), enfants: const [Rangee(debut: Icon(Icons.notifications_none), titre: 'Mes rappels', sous: 'Quand et pour quoi vous prévenir', fin: Icon(Icons.chevron_right))]),
           Panneau(toucher: () => ouvrirPage(context, const _Partages()), enfants: const [Rangee(debut: Icon(Icons.lock_outline), titre: 'Ce que je partage', sous: 'Vous choisissez pour chaque boutique', fin: Icon(Icons.chevron_right))]),
           Panneau(enfants: [
             Text('Mes appareils', style: Theme.of(context).textTheme.titleMedium),
