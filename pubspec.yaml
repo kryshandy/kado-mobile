@@ -1,0 +1,47 @@
+name: kado
+description: "Kado : toutes vos cartes de fidélité, même sans réseau."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_secure_storage: ^11.2.0
+  http: ^1.7.0
+  mobile_scanner: ^7.5.1
+  pointycastle: ^4.0.0
+  qr_flutter: ^4.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: 0.14.4
+
+flutter:
+  uses-material-design: true
+  fonts:
+    - family: Montserrat
+      fonts:
+        - { asset: assets/polices/Montserrat-700.ttf, weight: 700 }
+        - { asset: assets/polices/Montserrat-800.ttf, weight: 800 }
+    - family: Poppins
+      fonts:
+        - { asset: assets/polices/Poppins-400.ttf, weight: 400 }
+        - { asset: assets/polices/Poppins-500.ttf, weight: 500 }
+        - { asset: assets/polices/Poppins-600.ttf, weight: 600 }
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: assets/icones/ios-1024.png
+  adaptive_icon_background: "#016146"
+  adaptive_icon_foreground: assets/icones/android-premier-plan.png
+  adaptive_icon_monochrome: assets/icones/android-monochrome.png
+  adaptive_icon_foreground_inset: 0
+  remove_alpha_ios: true
