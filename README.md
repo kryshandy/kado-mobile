@@ -36,8 +36,11 @@ Sans `KADO_API`, l'application cherche `http://10.0.2.2:8000`, l'adresse de votr
 | `lib/coeur/jetons.dart` | Chiffrement et signature des QR |
 | `lib/coeur/horsligne.dart` | Ventes et tickets gardés sans réseau |
 | `lib/coeur/session.dart` | Utilisateur connecté et synchronisation |
+| `lib/coeur/rappels.dart` | Quels rappels, quand, et quelles alertes de passage. Calcul pur, identique au serveur |
+| `lib/coeur/systeme.dart` | Notifications, alarmes, zones surveillées et position |
+| `lib/coeur/veille.dart` | Reprogramme tout à chaque ouverture, garde et envoie l'activité |
 | `lib/interface` | Marque, scanner, éléments communs |
-| `lib/ecrans` | Connexion, client, profil, caisse |
+| `lib/ecrans` | Connexion, client, rappels, profil, caisse |
 | `contrats` | Copie de ce que promet le serveur. Ne pas modifier ici |
 
 ## Règles à ne jamais casser
@@ -47,6 +50,14 @@ Sans `KADO_API`, l'application cherche `http://10.0.2.2:8000`, l'adresse de votr
 3. **Les clés de l'appareil restent dans le coffre du téléphone**, jamais dans un fichier ni dans une sauvegarde.
 4. **Un bouton se bloque pendant l'envoi.** Utilisez `Bouton`, pas un bouton brut.
 5. **Tout écran doit tenir sur 320 points de large avec un texte agrandi une fois et demie.** Les tests le vérifient.
+6. **La position du client ne quitte jamais le téléphone.** Elle n'apparaît dans aucun appel au serveur.
+7. **Expliquer avant de demander la position.** Le Play Store l'exige.
+
+## Rappels et passages
+
+Le téléphone programme lui-même ses dix prochains rappels. Ils arrivent dans sa zone de notifications, application fermée et sans réseau. Les zones autour des magasins sont confiées à Android ou à iOS, sans GPS permanent.
+
+Pour essayer un passage dans l'émulateur : autorisez « Toujours » la position, activez la précision de la localisation dans les réglages d'Android, puis « Me prévenir près d'une boutique » et déplacez-vous avec « Extended controls », « Location ». Android peut mettre quelques minutes à réagir.
 
 ## Tester
 
@@ -77,6 +88,8 @@ flutter build appbundle --release --obfuscate --split-debug-info=symboles --dart
 ```
 
 Gardez le dossier `symboles` de chaque version : il sert à lire les rapports d'erreur.
+
+Avant l'envoi, remplissez la déclaration de position en arrière-plan dans la Play Console : l'alerte de passage en a besoin.
 
 L'iPhone demande un Mac avec Xcode, ou un service de construction en ligne, et un compte développeur Apple.
 
