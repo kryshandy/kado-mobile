@@ -26,6 +26,10 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Kado utilise l’appareil photo pour lire les codes des tickets, des clients et des cadeaux.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Kado montre les boutiques autour de vous. Votre position reste sur votre téléphone.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Kado vous prévient quand vous passez près d’une boutique de vos cartes, même application fermée. Votre position reste sur votre téléphone.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
