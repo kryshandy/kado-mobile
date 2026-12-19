@@ -1,0 +1,376 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../coeur/api.dart';
+import '../interface/communs.dart';
+import '../interface/marque.dart';
+import '../interface/scanner.dart';
+import 'profil.dart';
+
+class Client extends StatefulWidget {
+  const Client({super.key, this.versCaisse});
+  final VoidCallback? versCaisse;
+  @override
+  State<Client> createState() => _ClientState();
+}
+
+class _ClientState extends State<Client> {
+  int _onglet = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    const titres = ['Mes cartes', 'Découvrir', 'Scanner un ticket', 'Mes cadeaux', 'Mon profil'];
+    return Scaffold(
+      appBar: AppBar(
+        title: _onglet == 0 ? const FittedBox(fit: BoxFit.scaleDown, child: Logo(taille: 30)) : Text(titres[_onglet]),
+        actions: [
+          if (widget.versCaisse != null) IconButton(onPressed: widget.versCaisse, tooltip: 'Ouvrir la caisse', icon: const Icon(Icons.point_of_sale_outlined)),
+          if (_onglet == 0) Padding(padding: const EdgeInsets.only(right: 8), child: TextButton.icon(onPressed: () => ouvrirPage(context, const MonCode()), icon: const Icon(Icons.qr_code_2), label: const Text('Mon code'))),
+        ],
+      ),
+      body: switch (_onglet) { 0 => const _Cartes(), 1 => const _Decouvrir(), 2 => const _Scan(), 3 => const _Cadeaux(), _ => const Profil() },
+      bottomNavigationBar: MediaQuery.withClampedTextScaling(maxScaleFactor: 1, child: NavigationBar(
+        selectedIndex: _onglet,
+        onDestinationSelected: (i) => setState(() => _onglet = i),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.wallet_outlined), label: 'Cartes'),
+          NavigationDestination(icon: Icon(Icons.storefront_outlined), label: 'Découvrir'),
+          NavigationDestination(icon: CircleAvatar(backgroundColor: Couleurs.orange, foregroundColor: Couleurs.surOrange, radius: 20, child: Icon(Icons.qr_code_scanner)), label: 'Scanner'),
+          NavigationDestination(icon: Icon(Icons.card_giftcard), label: 'Cadeaux'),
+          NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil'),
+        ],
+      )),
+    );
+  }
+}
+
+List<Map> cadeauxDe(List cartes) =>
+    [for (final c in cartes) for (final r in c['rewards']) <String, dynamic>{...r, 'commerce': c['merchant']}]..sort((a, b) => a['expiresAt'].compareTo(b['expiresAt']));
+
+class _Vide extends StatelessWidget {
+  const _Vide(this.titre, this.texte);
+  final String titre, texte;
+  @override
+  Widget build(BuildContext context) => Panneau(enfants: [Text(titre, style: Theme.of(context).textTheme.titleMedium), Text(texte, style: const TextStyle(color: Couleurs.gris))]);
+}
+
+class _Cartes extends StatelessWidget {
+  const _Cartes();
+  @override
+  Widget build(BuildContext context) {
+    final session = Kado.de(context);
+    return Lecture('/me/cards', montrer: (context, cartes, _) {
+      final cadeaux = cadeauxDe(cartes);
+      final prenom = session.moi?['firstName'] ?? '';
+      return [
+        Text(prenom == '' ? 'Bonjour' : 'Bonjour $prenom', style: Theme.of(context).textTheme.headlineMedium),
+        FutureBuilder(
+          future: session.horsLigne.tickets(session.compte),
+          builder: (_, t) => (t.data ?? const []).isEmpty ? const SizedBox.shrink() : Avis(Icons.sync, '${t.data!.length > 1 ? '${t.data!.length} tickets gardés' : 'Un ticket gardé'} : ajout automatique au retour du réseau.'),
+        ),
+        if (cadeaux.isNotEmpty)
+          Avis(Icons.card_giftcard, cadeaux.length > 1 ? '${cadeaux.length} cadeaux vous attendent' : '${cadeaux[0]['label']} chez ${cadeaux[0]['commerce']['name']}',
+              toucher: () => ouvrirPage(context, const _PageCadeaux())),
+        for (final c in cartes)
+          Carte(commerce: c['merchant'], programme: (c['programs'] as List).firstOrNull, toucher: () => ouvrirPage(context, _Detail(c['merchant']))),
+        if (cartes.isEmpty) const _Vide('Votre première carte arrive au premier scan', 'Après un achat, scannez le code affiché par le commerçant. Vous pouvez aussi choisir une boutique dans « Découvrir ».'),
+      ];
+    });
+  }
+}
+
+class _Detail extends StatelessWidget {
+  const _Detail(this.commerce);
+  final Map commerce;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(commerce['name'])),
+        body: Lecture('/me/cards', montrer: (context, cartes, _) {
+          final carte = (cartes as List).where((c) => c['merchant']['id'] == commerce['id']).firstOrNull;
+          if (carte == null) return const [_Vide('Carte introuvable', 'Elle n’est plus dans votre compte.')];
+          return [
+            for (final p in carte['programs'].isEmpty ? [null] : carte['programs']) Carte(commerce: carte['merchant'], programme: p),
+            for (final r in carte['rewards'])
+              Avis(Icons.card_giftcard, '${r['label']}, jusqu’au ${jour(r['expiresAt'])}', toucher: () => ouvrirPage(context, Cadeau(r['id']))),
+            Panneau(toucher: () => ouvrirPage(context, Partage(commerce)), enfants: [
+              Rangee(debut: const Icon(Icons.lock_outline), titre: 'Ce que cette boutique sait de vous', sous: 'Vous êtes le client n° ${carte['clientNumber']}. Choisir ce que vous partagez.', fin: const Icon(Icons.chevron_right)),
+            ]),
+            Panneau(toucher: () => ouvrirPage(context, _Achats(commerce)), enfants: const [Rangee(debut: Icon(Icons.receipt_long_outlined), titre: 'Mes achats ici', fin: Icon(Icons.chevron_right))]),
+          ];
+        }),
+      );
+}
+
+class _Achats extends StatelessWidget {
+  const _Achats(this.commerce);
+  final Map commerce;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text('Achats, ${commerce['name']}')),
+        body: Lecture('/me/history?limit=200&merchant=${commerce['id']}', montrer: (context, page, _) {
+          final List achats = page['results'];
+          if (achats.isEmpty) return const [_Vide('Aucun achat pour le moment', 'Ils apparaissent ici après chaque scan.')];
+          return [
+            Panneau(enfants: [
+              for (final a in achats)
+                Rangee(
+                  titre: a['kind'] == 'REVERSAL' ? 'Achat annulé, ${fcfa(a['amount'])}' : fcfa(a['amount']),
+                  sous: [quand(a['occurredAt']), if (a['offline'] == true) 'sans réseau', if ((a['reason'] ?? '') != '') a['reason']].join(', '),
+                  fin: Text((a['gains'] as List).map((g) => '${g['value'] > 0 ? '+' : ''}${unites(g['value'], g['unit'])}').join('\n'), style: const TextStyle(fontWeight: FontWeight.w600, color: Couleurs.vert)),
+                ),
+            ]),
+          ];
+        }),
+      );
+}
+
+class _Scan extends StatefulWidget {
+  const _Scan();
+  @override
+  State<_Scan> createState() => _ScanState();
+}
+
+class _ScanState extends State<_Scan> {
+  Widget? _bilan;
+
+  Future<void> _lu(String jeton) async {
+    final session = context.getInheritedWidgetOfExactType<Kado>()!.notifier!;
+    setState(() => _bilan = const Center(child: CircularProgressIndicator()));
+    Widget bilan;
+    try {
+      bilan = Gain(await session.horsLigne.reclamer(session.compte, jeton));
+    } on ErreurKado catch (e) {
+      bilan = e.horsReseau
+          ? const _Vide('Ticket bien gardé', 'Pas de réseau pour le moment. Votre ticket sera ajouté tout seul au retour du réseau. S’il a été affiché par une caisse sans réseau, vous avez 3 jours. Sinon, 10 minutes.')
+          : _Vide('Ticket non ajouté', e.message);
+    }
+    if (mounted) setState(() => _bilan = bilan);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
+        if (_bilan != null) ...[
+          _bilan!,
+          const SizedBox(height: 14),
+          Bouton('Scanner un autre ticket', genre: Genre.second, action: () => setState(() => _bilan = null)),
+        ] else ...[
+          Scanner(types: 'TO', consigne: 'Visez le code affiché par le commerçant après votre achat.', lu: _lu),
+          const SizedBox(height: 14),
+          Bouton('Montrer mon code à la place', genre: Genre.second, icone: Icons.qr_code_2, action: () => ouvrirPage(context, const MonCode())),
+        ],
+      ]);
+}
+
+/// Ce que l'achat a rapporté.
+class Gain extends StatelessWidget {
+  const Gain(this.gain, {super.key});
+  final Map gain;
+  @override
+  Widget build(BuildContext context) {
+    final p = (gain['programs'] as List).where((p) => p['gained'] > 0).firstOrNull;
+    final commerce = gain['merchant'] as Map;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 14, children: [
+      Semantics(
+        liveRegion: true,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 22),
+          decoration: BoxDecoration(color: Couleurs.vert, borderRadius: BorderRadius.circular(28)),
+          child: DefaultTextStyle.merge(
+            textAlign: TextAlign.center, style: const TextStyle(color: Colors.white),
+            child: Column(spacing: 8, children: [
+              Text(p == null ? 'Achat enregistré' : '+${nombre(p['gained'])}', style: titre(p == null ? 26 : 60, couleur: p == null ? Colors.white : Couleurs.orange)),
+              Text(
+                p == null ? 'Cet achat n’atteint pas la règle de ce commerce.' : '${switch (p['unit']) { 'STAMPS' => p['gained'] > 1 ? 'tampons' : 'tampon', 'POINTS' => 'points', _ => 'FCFA comptés' }} chez ${commerce['name']}',
+                style: titre(18, poids: FontWeight.w700, couleur: Colors.white),
+              ),
+              Text('Achat de ${fcfa(gain['amount'])}, ${quand(gain['occurredAt'])}${gain['replayed'] == true ? '. Déjà compté : vous n’avez rien perdu.' : ''}'),
+            ]),
+          ),
+        ),
+      ),
+      for (final c in gain['unlocked']) Avis(Icons.card_giftcard, 'Cadeau débloqué : ${c['label']}', toucher: () => ouvrirPage(context, Cadeau(c['id']))),
+      if (p != null) Carte(commerce: commerce, programme: {'text': p['text'], 'unit': p['unit'], 'value': p['after'], 'next': p['next'] ?? (p['after'] < 1 ? 1 : p['after'])}),
+    ]);
+  }
+}
+
+class MonCode extends StatefulWidget {
+  const MonCode({super.key});
+  @override
+  State<MonCode> createState() => _MonCodeState();
+}
+
+class _MonCodeState extends State<MonCode> {
+  Timer? _minuterie;
+  String? _jeton;
+  bool _absent = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _produire();
+    _minuterie = Timer.periodic(const Duration(seconds: 30), (_) => _produire()); // un code photographié ne sert plus après 2 minutes
+  }
+
+  @override
+  void dispose() {
+    _minuterie?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _produire() async {
+    final session = context.getInheritedWidgetOfExactType<Kado>()!.notifier!;
+    final telephone = await session.horsLigne.telephone(session.compte);
+    if (mounted) setState(() { _absent = telephone == null; _jeton = telephone == null ? null : session.horsLigne.codeClient(telephone); });
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Mon code')),
+        body: ListView(padding: const EdgeInsets.all(20), children: [
+          Text('Montrez ce code à la caisse', textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 18),
+          if (_jeton != null) Qr(_jeton!, sens: 'Votre code client'),
+          if (_absent)
+            Panneau(enfants: [
+              const Text('Ce téléphone doit être préparé une fois avec du réseau.'),
+              Bouton('Préparer maintenant', action: () async {
+                final session = context.getInheritedWidgetOfExactType<Kado>()!.notifier!;
+                await session.horsLigne.preparerTelephone(session.compte);
+                await _produire();
+              }),
+            ]),
+          const SizedBox(height: 18),
+          const Text('Il change toutes les 30 secondes et marche sans réseau.', textAlign: TextAlign.center, style: TextStyle(color: Couleurs.gris)),
+        ]),
+      );
+}
+
+class _PageCadeaux extends StatelessWidget {
+  const _PageCadeaux();
+  @override
+  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('Mes cadeaux')), body: const _Cadeaux());
+}
+
+class _Cadeaux extends StatelessWidget {
+  const _Cadeaux();
+  @override
+  Widget build(BuildContext context) => Lecture('/me/cards', montrer: (context, cartes, _) {
+        final cadeaux = cadeauxDe(cartes);
+        if (cadeaux.isEmpty) return const [_Vide('Pas encore de cadeau', 'Ils apparaissent ici dès que la règle d’une boutique est atteinte.')];
+        return [
+          Panneau(enfants: [
+            for (final c in cadeaux)
+              Rangee(debut: Pastille(c['commerce'], icone: Icons.card_giftcard), titre: c['label'], sous: '${c['commerce']['name']}, jusqu’au ${jour(c['expiresAt'])}', toucher: () => ouvrirPage(context, Cadeau(c['id']))),
+          ]),
+        ];
+      });
+}
+
+class Cadeau extends StatefulWidget {
+  const Cadeau(this.id, {super.key});
+  final String id;
+  @override
+  State<Cadeau> createState() => _CadeauState();
+}
+
+class _CadeauState extends State<Cadeau> {
+  Map? _code;
+  bool _recu = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final api = Kado.de(context).api;
+    final texte = Theme.of(context).textTheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Mon cadeau')),
+      body: _recu
+          ? Center(child: Text('Bon cadeau !', style: titre(34, couleur: Couleurs.vert)))
+          // On guette le scan de la caisse.
+          : Lecture('/me/cards', toutes: const Duration(seconds: 3), montrer: (context, cartes, _) {
+              final c = cadeauxDe(cartes).where((c) => c['id'] == widget.id).firstOrNull;
+              if (c == null) return const [_Vide('Ce cadeau n’est plus disponible', 'Il a été utilisé, ou sa date est passée.')];
+              return [
+                Text(c['label'], style: texte.headlineMedium),
+                Text('Chez ${c['commerce']['name']}, jusqu’au ${jour(c['expiresAt'])}.', style: const TextStyle(color: Couleurs.gris)),
+                if (c['status'] == 'RESERVED')
+                  Panneau(couleur: Couleurs.sable, enfants: [
+                    Text('La caisse a scanné votre cadeau', style: texte.titleMedium),
+                    const Text('Confirmez seulement quand vous l’avez en main.'),
+                    Bouton('J’ai reçu mon cadeau', genre: Genre.accent, action: () async {
+                      await api.appeler('POST', '/me/rewards/${widget.id}/confirm');
+                      if (mounted) setState(() => _recu = true);
+                    }),
+                  ])
+                else if (_code != null) ...[
+                  Qr(_code!['token'], sens: 'Code de votre cadeau'),
+                  Text('Montrez ce code à la caisse. Valable jusqu’à ${heure(DateTime.parse(_code!['expiresAt']).toLocal())}.', textAlign: TextAlign.center),
+                ] else ...[
+                  Bouton('Utiliser maintenant', action: () async {
+                    final code = await api.appeler('POST', '/me/rewards/${widget.id}/show');
+                    if (mounted) setState(() => _code = code);
+                  }),
+                  const Text('Le réseau est nécessaire, pour que ce cadeau ne serve qu’une fois.', style: TextStyle(color: Couleurs.gris, fontSize: 13)),
+                ],
+              ];
+            }),
+    );
+  }
+}
+
+class _Decouvrir extends StatefulWidget {
+  const _Decouvrir();
+  @override
+  State<_Decouvrir> createState() => _DecouvrirState();
+}
+
+class _DecouvrirState extends State<_Decouvrir> {
+  String _recherche = '';
+  final _ajoutees = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _mesCartes();
+  }
+
+  Future<void> _mesCartes() async {
+    try {
+      final r = await context.getInheritedWidgetOfExactType<Kado>()!.notifier!.api.lireAvecCopie('/me/cards');
+      if (mounted) setState(() => _ajoutees.addAll([for (final c in r.donnees) c['merchant']['id']]));
+    } on ErreurKado catch (_) {
+      // Sans cette liste, le bouton reste proposé : ajouter deux fois une carte ne change rien.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final api = Kado.de(context).api;
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+        child: TextField(onChanged: (t) => setState(() => _recherche = t.trim().toLowerCase()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Commerce, activité ou quartier')),
+      ),
+      Expanded(
+        child: Lecture('/shops', montrer: (context, boutiques, _) {
+          final trouvees = (boutiques as List).where((b) => [b['name'], b['sector'], for (final s in b['stores']) s['address']].join(' ').toLowerCase().contains(_recherche));
+          if (trouvees.isEmpty) return const [_Vide('Aucun commerce ne correspond', 'Essayez un autre mot.')];
+          return [
+            for (final b in trouvees)
+              Panneau(enfants: [
+                Rangee(debut: Pastille(b), titre: b['name'], sous: [b['sector'], for (final s in (b['stores'] as List).take(1)) if ((s['address'] ?? '') != '') s['address']].join(', ')),
+                for (final o in b['offers']) Text(souder(o), style: const TextStyle(color: Couleurs.ambre, fontWeight: FontWeight.w500)),
+                _ajoutees.contains(b['id'])
+                    ? const Row(spacing: 8, children: [Icon(Icons.check_circle, color: Couleurs.vertActif), Flexible(child: Text('Dans mes cartes'))])
+                    : Bouton('Ajouter la carte', genre: Genre.second, action: () async {
+                        await api.appeler('POST', '/me/cards', {'merchantId': b['id']});
+                        if (mounted) setState(() => _ajoutees.add(b['id']));
+                      }),
+              ]),
+          ];
+        }),
+      ),
+    ]);
+  }
+}
