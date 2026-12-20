@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kado/coeur/api.dart';
 import 'package:kado/coeur/session.dart';
+import 'package:kado/ecrans/client.dart';
+import 'package:kado/interface/communs.dart';
 import 'package:kado/main.dart';
 
 import 'outils.dart';
@@ -89,6 +91,19 @@ void main() {
     await fermer(t);
   });
 
+  testWidgets('après un ticket ajouté tout seul, l’écran des cartes se relit', (t) async {
+    final cartes = reponses['client GET /me/cards'];
+    reponses['client GET /me/cards'] = [];
+    addTearDown(() => reponses['client GET /me/cards'] = cartes);
+    await ouvrir(t);
+    expect(find.textContaining('Votre première carte'), findsOneWidget);
+    reponses['client GET /me/cards'] = cartes;
+    Kado.de(t.element(find.byType(Client))).aRelire.value++;
+    await passer(t);
+    expect(find.text('Marché Horizon'), findsOneWidget);
+    await fermer(t);
+  });
+
   testWidgets('l’employé arrive sur la caisse et tape un montant', (t) async {
     await ouvrir(t, qui: 'commerce');
     for (final c in ['1', '2', '5', '00']) {
@@ -97,6 +112,16 @@ void main() {
       await t.pump();
     }
     expect(find.text('12\u00a0500\u00a0FCFA', skipOffstage: false), findsOneWidget);
+    // Les touches ne bougent pas pendant la saisie, et « Travailler sans réseau » est un bouton à lui seul.
+    double ecart() => t.getTopLeft(find.text('8', skipOffstage: false)).dy - t.getTopLeft(find.text('Montant de l’achat', skipOffstage: false)).dy;
+    final avant = ecart();
+    await t.ensureVisible(find.text('8'));
+    await t.pump();
+    await t.tap(find.text('8'));
+    await t.pump();
+    expect(find.text('125\u00a0008\u00a0FCFA', skipOffstage: false), findsOneWidget);
+    expect(ecart(), avant);
+    expect(find.bySemanticsLabel(RegExp('Montant.*Travailler', dotAll: true)), findsNothing);
     await fermer(t);
   });
 }

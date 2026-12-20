@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../coeur/api.dart';
+import '../coeur/veille.dart' show nouvelIdentifiant;
 import '../interface/communs.dart';
 import '../interface/marque.dart';
 import '../interface/scanner.dart';
@@ -20,10 +21,12 @@ class _CaisseState extends State<Caisse> {
   int _montant = 0;
   Map<String, dynamic>? _caisse;
   bool _lue = false;
+  String? _achat; // même identifiant si on recommence après une coupure : jamais compté deux fois
   Timer? _minuterie;
 
   Map get _emploi => session.emplois.firstWhere((j) => j['merchantId'] == _id, orElse: () => session.emploi);
   bool get _gerant => const ['OWNER', 'MANAGER'].contains(_emploi['role']);
+  bool get _autorisee => _caisse != null && _caisse!['bloquee'] != true;
   List get _ventes => _caisse?['ventes'] ?? const [];
 
   @override
@@ -54,7 +57,7 @@ class _CaisseState extends State<Caisse> {
   }
 
   Future<Map<String, dynamic>> _signer([String? client]) async {
-    if (_caisse == null) {
+    if (!_autorisee) {
       throw ErreurKado('PAS_AUTORISE', _gerant ? 'Autorisez d’abord cet appareil à travailler sans réseau.' : 'Cet appareil n’est pas encore autorisé sans réseau. Demandez au gérant.');
     }
     if (_montant > _emploi['maxAmount']) throw ErreurKado('AMOUNT_TOO_HIGH', 'Votre limite est de ${fcfa(_emploi['maxAmount'])}. Demandez à un responsable.');
@@ -88,7 +91,7 @@ class _CaisseState extends State<Caisse> {
 
   void _fini() {
     if (!mounted) return;
-    setState(() => _montant = 0);
+    setState(() { _montant = 0; _achat = null; });
     _envoyer();
   }
 
@@ -102,9 +105,23 @@ class _CaisseState extends State<Caisse> {
   Future<void> _client() async {
     final jeton = await _scanner('Code du client', 'C', 'Le client ouvre Kado, puis « Mon code ».');
     if (jeton == null) return;
-    final vente = await _signer(jeton);
-    await _envoyer();
-    final v = _ventes.firstWhere((v) => v['n'] == vente['n']);
+    final Map v;
+    if (_autorisee) {
+      final vente = await _signer(jeton);
+      await _envoyer();
+      v = _ventes.firstWhere((v) => v['n'] == vente['n']);
+    } else {
+      // Compte du caissier seul : le serveur enregistre la vente.
+      try {
+        v = {'etat': 'ENVOYEE', 'resultat': await session.horsLigne.crediter(_achat ??= nouvelIdentifiant(), _montant, jeton)};
+      } on ErreurKado catch (e) {
+        if (e.code == 'TICKET_USED') {
+          _achat = null; // l'achat du client précédent avait bien été compté
+          throw const ErreurKado('TICKET_USED', 'L’achat du client précédent était déjà compté. Scannez de nouveau ce client.');
+        }
+        throw e.horsReseau ? const ErreurKado('HORS_RESEAU', 'Pas de réseau. Scannez de nouveau le client : l’achat ne sera compté qu’une fois.') : e;
+      }
+    }
     final gain = (v['resultat']?['programs'] as List?)?.where((p) => p['gained'] > 0).firstOrNull;
     final (titreBilan, detail) = switch (v['etat']) {
       'REFUSEE' => ('Points non ajoutés', v['resultat']['message'] as String),
@@ -138,6 +155,11 @@ class _CaisseState extends State<Caisse> {
   }
 
   Future<void> _autoriser() async {
+    // Une nouvelle autorisation repart d'une liste vide : les refus doivent avoir été vus avant.
+    if (_ventes.any((v) => v['etat'] != 'ENVOYEE')) {
+      annoncer(context, 'Regardez d’abord les ventes gardées, puis touchez « J’ai vu ».');
+      return _voirVentes();
+    }
     final nom = TextEditingController(text: 'Comptoir');
     final choisi = await showDialog<String>(
       context: context,
@@ -159,7 +181,7 @@ class _CaisseState extends State<Caisse> {
     }
   }
 
-  void _voirVentes() => ouvrirPage(
+  Future<void> _voirVentes() async => ouvrirPage(
         context,
         StatefulBuilder(
           builder: (context, redessiner) => Scaffold(
@@ -189,7 +211,10 @@ class _CaisseState extends State<Caisse> {
         ),
       );
 
-  void _taper(String t) => setState(() => _montant = t.isEmpty ? _montant ~/ 10 : int.parse('$_montant$t').clamp(0, 10000000));
+  void _taper(String t) => setState(() {
+        _montant = t.isEmpty ? _montant ~/ 10 : int.parse('$_montant$t').clamp(0, 10000000);
+        _achat = null;
+      });
 
   @override
   Widget build(BuildContext context) {
@@ -214,7 +239,7 @@ class _CaisseState extends State<Caisse> {
               Avis(Icons.sync, [if (attente > 0) '$attente vente${attente > 1 ? 's' : ''} à envoyer', if (refus > 0) '$refus refusée${refus > 1 ? 's' : ''}'].join(', '), toucher: _voirVentes),
             Panneau(enfants: [
               const Text('Montant de l’achat', textAlign: TextAlign.center, style: TextStyle(color: Couleurs.gris)),
-              FittedBox(child: Text(fcfa(_montant), style: titre(40))),
+              SizedBox(height: 56, child: FittedBox(fit: BoxFit.scaleDown, child: Text(fcfa(_montant), style: titre(40)))), // hauteur fixe : les touches ne bougent pas pendant la saisie
             ]),
             GridView.count(
               crossAxisCount: 3, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 1.9,
@@ -226,7 +251,7 @@ class _CaisseState extends State<Caisse> {
             Bouton('Afficher le code', genre: Genre.accent, icone: Icons.qr_code_2, action: _montant == 0 || !actif ? null : _afficher),
             Bouton('Scanner le client', genre: Genre.second, icone: Icons.qr_code_scanner, action: _montant == 0 || !actif ? null : _client),
             Bouton('Remettre un cadeau', genre: Genre.second, icone: Icons.card_giftcard, action: actif ? _cadeau : null),
-            if (_caisse != null)
+            if (_autorisee)
               Text('Caisse « ${_caisse!['nom']} », prête sans réseau.', textAlign: TextAlign.center, style: const TextStyle(color: Couleurs.gris, fontSize: 13))
             else if (_lue && _gerant)
               Panneau(toucher: _autoriser, enfants: const [Rangee(debut: Icon(Icons.cloud_off_outlined), titre: 'Travailler sans réseau', sous: 'Autorisez cet appareil une fois, il pourra continuer pendant les coupures.', fin: Icon(Icons.chevron_right))]),

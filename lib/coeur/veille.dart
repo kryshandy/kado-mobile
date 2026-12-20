@@ -13,7 +13,7 @@ const _rappelsMax = 10; // un client qui n'ouvre plus Kado cesse d'Ãªtre relancÃ
 const _zonesMax = 20; // limite d'un iPhone
 const _fileMax = 300;
 
-String _identifiant() {
+String nouvelIdentifiant() {
   final o = List.generate(16, (_) => Random.secure().nextInt(256));
   o[6] = o[6] & 0x0f | 0x40;
   o[8] = o[8] & 0x3f | 0x80;
@@ -112,7 +112,7 @@ class Veille {
     final maintenant = _horloge();
     final evenements = <Map<String, dynamic>>[];
     void ajouter(String kind, DateTime at, String? boutique) =>
-        evenements.add({'id': _identifiant(), 'kind': kind, 'at': at.toUtc().toIso8601String(), 'merchantId': boutique});
+        evenements.add({'id': nouvelIdentifiant(), 'kind': kind, 'at': at.toUtc().toIso8601String(), 'merchantId': boutique});
 
     for (final r in await coffre.lire('veille|prevus') as List? ?? const []) {
       final at = DateTime.parse(r['at']);
