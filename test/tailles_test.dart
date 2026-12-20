@@ -139,6 +139,7 @@ void main() {
       }
       final place = MatrixUtils.transformRect(p.getTransformTo(null), Offset.zero & p.size);
       if (place.left < -1 || place.right > ecran.width + 1) defaut('sort de l’écran');
+      if (element.findAncestorWidgetOfExactType<AppBar>() != null && (place.top < _barreHaut - 1 || place.bottom > _barreHaut + kToolbarHeight + 1)) defaut('sort de la barre du haut');
       if (bas && place.bottom > ecran.height - _barreBas + 1 && element.findAncestorWidgetOfExactType<NavigationBar>() == null) defaut('reste sous les boutons du téléphone');
     }
     for (final qr in find.byType(Qr).evaluate()) {

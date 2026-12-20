@@ -39,12 +39,15 @@ class Titre extends StatelessWidget {
   final String texte;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-        builder: (_, limites) => FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Container(
-            constraints: BoxConstraints(maxWidth: limites.maxWidth), padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Text(texte, softWrap: true, overflow: TextOverflow.visible),
+        builder: (_, limites) => ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: kToolbarHeight), // la barre de Flutter laisse au titre une hauteur illimitée, puis coupe
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Container(
+              constraints: BoxConstraints(maxWidth: limites.maxWidth), padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(texte, softWrap: true, overflow: TextOverflow.visible),
+            ),
           ),
         ),
       );
