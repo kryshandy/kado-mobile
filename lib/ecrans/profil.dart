@@ -44,12 +44,12 @@ class _PartageState extends State<Partage> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Mon partage')),
+      appBar: AppBar(title: const Titre('Mon partage')),
       body: Lecture(chemin, montrer: (context, lu, _) {
         final partage = _partage ?? lu;
         final Map choix = partage['scopes'], vu = partage['seenByShop'];
         final details = [
-          if (vu['phone'] != null) vu['phone'],
+          if (vu['phone'] != null) telephone(vu['phone']),
           if (vu['birthday'] != null) 'anniversaire le ${vu['birthday']}',
           if (vu['sex'] != null && vu['sex'] != '') vu['sex'] == 'F' ? 'femme' : 'homme',
         ].join(', ');
@@ -88,7 +88,7 @@ class _Partages extends StatelessWidget {
   const _Partages();
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Qui sait quoi sur vous')),
+        appBar: AppBar(title: const Titre('Qui sait quoi sur vous')),
         body: Lecture('/me/cards', montrer: (context, cartes, _) => [
               const Text('Par défaut, une boutique ne connaît qu’un numéro de client et vos achats chez elle.', style: TextStyle(color: Couleurs.gris)),
               Panneau(enfants: [
@@ -107,6 +107,7 @@ class Profil extends StatelessWidget {
     final oui = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Supprimer mon compte ?'),
         content: const Text('Vos cartes, vos points et vos cadeaux seront perdus. Votre nom et votre numéro sont effacés tout de suite. Les boutiques gardent leurs ventes, sans savoir qu’elles viennent de vous.'),
         actions: [
@@ -191,18 +192,19 @@ class _InformationsState extends State<_Informations> {
   Widget build(BuildContext context) {
     final session = Kado.de(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Mes informations')),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
+      appBar: AppBar(title: const Titre('Mes informations')),
+      body: ListView(padding: marges(context), children: [
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 16, children: [
           const Text('Elles sont facultatives, et visibles seulement des boutiques que vous choisissez.', style: TextStyle(color: Couleurs.gris)),
           TextField(controller: _prenom, maxLength: 60, decoration: const InputDecoration(labelText: 'Prénom', counterText: '')),
           TextField(controller: _nom, maxLength: 60, decoration: const InputDecoration(labelText: 'Nom', counterText: '')),
           Bouton(_naissance == null ? 'Ajouter ma date de naissance' : 'Né(e) le ${jour(_naissance!)} ${_naissance!.substring(0, 4)}', genre: Genre.second, icone: Icons.cake_outlined, action: () async {
-            final d = await showDatePicker(context: context, firstDate: DateTime(1920), lastDate: DateTime.now(), initialDate: DateTime.tryParse(_naissance ?? '') ?? DateTime(2000));
+            final petit = place(context) < 300 || MediaQuery.sizeOf(context).height < 500; // le calendrier n'y tient pas : on tape la date
+            final d = await showDatePicker(context: context, helpText: 'Naissance', initialEntryMode: petit ? DatePickerEntryMode.inputOnly : DatePickerEntryMode.calendar, firstDate: DateTime(1920), lastDate: DateTime.now(), initialDate: DateTime.tryParse(_naissance ?? '') ?? DateTime(2000));
             if (d != null && mounted) setState(() => _naissance = d.toIso8601String().substring(0, 10));
           }),
           DropdownButtonFormField(
-            initialValue: _sexe, decoration: const InputDecoration(labelText: 'Sexe'), onChanged: (v) => _sexe = v ?? '',
+            initialValue: _sexe, isExpanded: true, isDense: false, decoration: champChoix('Sexe'), onChanged: (v) => _sexe = v ?? '',
             items: const [DropdownMenuItem(value: '', child: Text('Je préfère ne pas dire')), DropdownMenuItem(value: 'F', child: Text('Femme')), DropdownMenuItem(value: 'M', child: Text('Homme'))],
           ),
           Bouton('Enregistrer', action: () async {

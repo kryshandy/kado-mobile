@@ -24,9 +24,10 @@ class _ClientState extends State<Client> {
   @override
   Widget build(BuildContext context) {
     const titres = ['Mes cartes', 'Découvrir', 'Scanner un ticket', 'Mes cadeaux', 'Mon profil'];
+    final couche = MediaQuery.sizeOf(context).height < 500; // téléphone couché : les onglets laissent la hauteur au contenu
     return Scaffold(
       appBar: AppBar(
-        title: _onglet == 0 ? const FittedBox(fit: BoxFit.scaleDown, child: Logo(taille: 30)) : Text(titres[_onglet]),
+        title: _onglet == 0 ? const FittedBox(fit: BoxFit.scaleDown, child: Logo(taille: 30)) : Titre(titres[_onglet]),
         actions: [
           if (widget.versCaisse != null) IconButton(onPressed: widget.versCaisse, tooltip: 'Ouvrir la caisse', icon: const Icon(Icons.point_of_sale_outlined)),
           if (_onglet == 0) Padding(padding: const EdgeInsets.only(right: 8), child: TextButton.icon(onPressed: () => ouvrirPage(context, const MonCode()), icon: const Icon(Icons.qr_code_2), label: const Text('Mon code'))),
@@ -34,6 +35,8 @@ class _ClientState extends State<Client> {
       ),
       body: switch (_onglet) { 0 => const _Cartes(), 1 => const _Decouvrir(), 2 => const _Scan(), 3 => const _Cadeaux(), _ => const Profil() },
       bottomNavigationBar: MediaQuery.withClampedTextScaling(maxScaleFactor: 1, child: NavigationBar(
+        labelTextStyle: MediaQuery.sizeOf(context).width < 320 ? const WidgetStatePropertyAll(TextStyle(fontFamily: 'Poppins', fontSize: 10, color: Couleurs.gris)) : null, // téléphone plié
+        height: couche ? 52 : null, labelBehavior: couche ? NavigationDestinationLabelBehavior.alwaysHide : null,
         selectedIndex: _onglet,
         onDestinationSelected: (i) => setState(() => _onglet = i),
         destinations: const [
@@ -93,7 +96,7 @@ class _Detail extends StatelessWidget {
   final Map commerce;
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(commerce['name'] ?? 'Ma carte')),
+        appBar: AppBar(title: Titre(commerce['name'] ?? 'Ma carte')),
         body: Lecture('/me/cards', montrer: (context, cartes, _) {
           final carte = (cartes as List).where((c) => c['merchant']['id'] == commerce['id']).firstOrNull;
           if (carte == null) return const [_Vide('Carte introuvable', 'Elle n’est plus dans votre compte.')];
@@ -115,7 +118,7 @@ class _Achats extends StatelessWidget {
   final Map commerce;
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text('Achats, ${commerce['name']}')),
+        appBar: AppBar(title: Titre('Achats, ${commerce['name']}')),
         body: Lecture('/me/history?limit=200&merchant=${commerce['id']}', montrer: (context, page, _) {
           final List achats = page['results'];
           if (achats.isEmpty) return const [_Vide('Aucun achat pour le moment', 'Ils apparaissent ici après chaque scan.')];
@@ -158,7 +161,7 @@ class _ScanState extends State<_Scan> {
   }
 
   @override
-  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
+  Widget build(BuildContext context) => ListView(padding: marges(context), children: [
         if (_bilan != null) ...[
           _bilan!,
           const SizedBox(height: 14),
@@ -188,7 +191,7 @@ class Gain extends StatelessWidget {
           child: DefaultTextStyle.merge(
             textAlign: TextAlign.center, style: const TextStyle(color: Colors.white),
             child: Column(spacing: 8, children: [
-              Text(p == null ? 'Achat enregistré' : '+${nombre(p['gained'])}', style: titre(p == null ? 26 : 60, couleur: p == null ? Colors.white : Couleurs.orange)),
+              p == null ? Text('Achat enregistré', style: titre(26, couleur: Colors.white)) : FittedBox(fit: BoxFit.scaleDown, child: Text('+${nombre(p['gained'])}', style: titre(60, couleur: Couleurs.orange))),
               Text(
                 p == null ? 'Cet achat n’atteint pas la règle de ce commerce.' : '${switch (p['unit']) { 'STAMPS' => p['gained'] > 1 ? 'tampons' : 'tampon', 'POINTS' => 'points', _ => 'FCFA comptés' }} ${chez(commerce['name'])}',
                 style: titre(18, poids: FontWeight.w700, couleur: Colors.white),
@@ -236,8 +239,8 @@ class _MonCodeState extends State<MonCode> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Mon code')),
-        body: ListView(padding: const EdgeInsets.all(20), children: [
+        appBar: AppBar(title: const Titre('Mon code')),
+        body: ListView(padding: marges(context, cote: 20, haut: 20), children: [
           Text('Montrez ce code à la caisse', textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 18),
           if (_jeton != null) Qr(_jeton!, sens: 'Votre code client'),
@@ -259,7 +262,7 @@ class _MonCodeState extends State<MonCode> {
 class _PageCadeaux extends StatelessWidget {
   const _PageCadeaux();
   @override
-  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('Mes cadeaux')), body: const _Cadeaux());
+  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Titre('Mes cadeaux')), body: const _Cadeaux());
 }
 
 class _Cadeaux extends StatelessWidget {
@@ -295,7 +298,7 @@ class _CadeauState extends State<Cadeau> {
     final api = session.api;
     final texte = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Mon cadeau')),
+      appBar: AppBar(title: const Titre('Mon cadeau')),
       body: _recu
           ? Center(child: _fete)
           // On guette le scan de la caisse.
@@ -339,6 +342,7 @@ class _Decouvrir extends StatefulWidget {
 }
 
 class _DecouvrirState extends State<_Decouvrir> {
+  final _saisie = TextEditingController(); // le champ peut quitter l'écran puis revenir
   String _recherche = '';
   Point? _ici;
   final _ajoutees = <String>{};
@@ -347,6 +351,12 @@ class _DecouvrirState extends State<_Decouvrir> {
   void initState() {
     super.initState();
     _mesCartes();
+  }
+
+  @override
+  void dispose() {
+    _saisie.dispose();
+    super.dispose();
   }
 
   Future<void> _mesCartes() async {
@@ -373,13 +383,10 @@ class _DecouvrirState extends State<_Decouvrir> {
   Widget build(BuildContext context) {
     final session = Kado.de(context);
     final api = session.api, systeme = session.veille.systeme;
-    return Column(children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-        child: TextField(onChanged: (t) => setState(() => _recherche = t.trim().toLowerCase()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Commerce, activité ou quartier')),
-      ),
-      Expanded(
-        child: Lecture('/shops', montrer: (context, boutiques, _) {
+    return Lecture('/shops',
+        // Dans la liste : clavier ouvert et téléphone couché, il ne resterait plus de place dessous.
+        entete: TextField(controller: _saisie, onChanged: (t) => setState(() => _recherche = t.trim().toLowerCase()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Commerce, activité ou quartier', hintMaxLines: 3)),
+        montrer: (context, boutiques, _) {
           final trouvees = [
             for (final b in boutiques)
               if ([b['name'], b['sector'], for (final s in b['stores']) s['address']].join(' ').toLowerCase().contains(_recherche)) (b: b as Map, proche: _proche(b)),
@@ -410,8 +417,6 @@ class _DecouvrirState extends State<_Decouvrir> {
                       }),
               ]),
           ];
-        }),
-      ),
-    ]);
+        });
   }
 }

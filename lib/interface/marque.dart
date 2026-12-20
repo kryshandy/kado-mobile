@@ -48,6 +48,7 @@ final themeKado = () {
             color: e.contains(WidgetState.selected) ? Couleurs.vert : Couleurs.gris)),
       iconTheme: WidgetStateProperty.resolveWith((e) => IconThemeData(color: e.contains(WidgetState.selected) ? Couleurs.vert : Couleurs.gris)),
     ),
+    datePickerTheme: DatePickerThemeData(headerHeadlineStyle: titre(16)),
     switchTheme: SwitchThemeData(
       trackColor: WidgetStateProperty.resolveWith((e) => e.contains(WidgetState.selected) ? Couleurs.vert : Colors.white),
       thumbColor: WidgetStateProperty.resolveWith((e) => e.contains(WidgetState.selected) ? Colors.white : Couleurs.gris),
@@ -162,18 +163,21 @@ class Carte extends StatelessWidget {
                   if (p != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 18),
-                      child: Row(children: [
-                        Expanded(
-                          child: p['unit'] == 'STAMPS' && suite <= 10
-                              ? Wrap(spacing: 6, runSpacing: 6, children: [for (var i = 0; i < suite; i++) CustomPaint(size: const Size.square(20), painter: _Tampon(i < valeur))])
-                              : ClipRRect(
-                                  borderRadius: BorderRadius.circular(99),
-                                  child: LinearProgressIndicator(value: (valeur / suite).clamp(0, 1).toDouble(), minHeight: 8, color: Couleurs.orange, backgroundColor: Colors.white30),
-                                ),
-                        ),
-                        const SizedBox(width: 14),
-                        Text('${nombre(valeur)} sur ${nombre(suite)}', style: blanc.copyWith(fontWeight: FontWeight.w600)),
-                      ]),
+                      child: LayoutBuilder(builder: (context, limites) {
+                        final avancee = p['unit'] == 'STAMPS' && suite <= 10
+                            ? Wrap(spacing: 6, runSpacing: 6, children: [for (var i = 0; i < suite; i++) CustomPaint(size: const Size.square(20), painter: _Tampon(i < valeur))])
+                            : ClipRRect(
+                                borderRadius: BorderRadius.circular(99),
+                                child: LinearProgressIndicator(value: (valeur / suite).clamp(0, 1).toDouble(), minHeight: 8, color: Couleurs.orange, backgroundColor: Colors.white30),
+                              );
+                        final ecrit = '${nombre(valeur)} sur ${nombre(suite)}';
+                        final total = Text(ecrit, style: blanc.copyWith(fontWeight: FontWeight.w600));
+                        // Un grand montant ou un texte agrandi passe sous la barre, au lieu de sortir de la carte.
+                        if (ecrit.length * MediaQuery.textScalerOf(context).scale(9) > limites.maxWidth * .6) {
+                          return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [avancee, total]);
+                        }
+                        return Row(spacing: 14, children: [Expanded(child: avancee), total]);
+                      }),
                     ),
                 ]),
               ),

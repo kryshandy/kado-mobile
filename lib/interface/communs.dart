@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -18,6 +19,36 @@ void annoncer(BuildContext context, String texte) => ScaffoldMessenger.of(contex
   ..showSnackBar(SnackBar(content: Text(texte)));
 
 void ouvrirPage(BuildContext context, Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+
+/// Largeur de l'écran, ramenée à un texte de taille normale. Sous 300, deux textes côte à côte ne tiennent plus.
+double place(BuildContext context) => MediaQuery.sizeOf(context).width / MediaQuery.textScalerOf(context).scale(1);
+
+/// Marges d'une page : rien ne passe sous les boutons du téléphone ni sous l'encoche, et les lignes restent lisibles sur une tablette.
+EdgeInsets marges(BuildContext context, {double cote = 16, double haut = 16, double bas = 24}) {
+  final systeme = MediaQuery.paddingOf(context);
+  final centre = max(cote, (MediaQuery.sizeOf(context).width - 640) / 2);
+  return EdgeInsets.fromLTRB(max(centre, systeme.left + cote), haut, max(centre, systeme.right + cote), bas + systeme.bottom);
+}
+
+/// Le champ d'une liste à choix. Avec [isDense] à faux, sa hauteur suit le texte agrandi.
+InputDecoration champChoix(String nom) => InputDecoration(labelText: nom, contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4));
+
+/// Titre de page, jamais coupé : il passe à la ligne, puis rétrécit s'il dépasse encore la hauteur de la barre.
+class Titre extends StatelessWidget {
+  const Titre(this.texte, {super.key});
+  final String texte;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (_, limites) => FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Container(
+            constraints: BoxConstraints(maxWidth: limites.maxWidth), padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Text(texte, softWrap: true, overflow: TextOverflow.visible),
+          ),
+        ),
+      );
+}
 
 enum Genre { plein, accent, second, danger }
 
@@ -91,16 +122,24 @@ class Rangee extends StatelessWidget {
   final Widget? debut, fin;
   final VoidCallback? toucher;
   @override
-  Widget build(BuildContext context) => ListTile(
-        contentPadding: EdgeInsets.zero,
-        minVerticalPadding: 2,
-        minTileHeight: 44,
-        leading: debut,
-        title: Text(souder(titre), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-        subtitle: sous == null ? null : Text(souder(sous!), style: const TextStyle(color: Couleurs.gris, fontSize: 13)),
-        trailing: fin ?? (toucher == null ? null : const Icon(Icons.chevron_right)),
-        onTap: toucher,
-      );
+  Widget build(BuildContext context) {
+    final dessous = fin != null && fin is! Icon && place(context) < 300; // sinon le texte de droite écrase celui de gauche
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      minVerticalPadding: 2,
+      minTileHeight: 44,
+      leading: debut,
+      title: Text(souder(titre), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+      subtitle: sous == null && !dessous
+          ? null
+          : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (sous != null) Text(souder(sous!), style: const TextStyle(color: Couleurs.gris, fontSize: 13)),
+              if (dessous) fin!,
+            ]),
+      trailing: dessous ? null : fin ?? (toucher == null ? null : const Icon(Icons.chevron_right)),
+      onTap: toucher,
+    );
+  }
 }
 
 class Pastille extends StatelessWidget {
@@ -115,28 +154,33 @@ class Pastille extends StatelessWidget {
       );
 }
 
-/// Toujours sur fond blanc et avec sa marge : sinon les lecteurs peinent.
+/// Toujours sur fond blanc, avec sa marge et entier à l'écran, même téléphone couché : sinon les lecteurs peinent.
 class Qr extends StatelessWidget {
   const Qr(this.contenu, {super.key, required this.sens});
   final String contenu, sens;
   @override
-  Widget build(BuildContext context) => Center(
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 320),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
-          child: QrImageView(
-            data: contenu, padding: const EdgeInsets.all(20), semanticsLabel: sens, errorCorrectionLevel: QrErrorCorrectLevel.L,
-            eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Couleurs.encre),
-            dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: Couleurs.encre),
-          ),
+  Widget build(BuildContext context) {
+    final ecran = MediaQueryData.fromView(View.of(context)); // dans une page, la barre du haut est déjà retirée des marges
+    final cote = min(320.0, ecran.size.height - ecran.viewPadding.vertical - kToolbarHeight);
+    return Center(
+      child: Container(
+        constraints: BoxConstraints(maxWidth: cote),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+        child: QrImageView(
+          data: contenu, padding: EdgeInsets.all(cote / 16), semanticsLabel: sens, errorCorrectionLevel: QrErrorCorrectLevel.L,
+          eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Couleurs.encre),
+          dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: Couleurs.encre),
         ),
-      );
+      ),
+    );
+  }
 }
 
 /// Charge une adresse, garde la dernière copie pour le hors-ligne, et se tire vers le bas pour actualiser.
 class Lecture extends StatefulWidget {
-  const Lecture(this.chemin, {super.key, required this.montrer, this.toutes});
+  const Lecture(this.chemin, {super.key, required this.montrer, this.toutes, this.entete});
   final String chemin;
+  final Widget? entete; // reste en place pendant que les données se chargent
   final List<Widget> Function(BuildContext context, dynamic donnees, Future<void> Function() recharger) montrer;
   final Duration? toutes;
   @override
@@ -181,12 +225,15 @@ class _LectureState extends State<Lecture> {
 
   @override
   Widget build(BuildContext context) {
-    if (_donnees == null && _erreur == null) return const Center(child: CircularProgressIndicator());
+    final attente = _donnees == null && _erreur == null;
+    if (attente && widget.entete == null) return const Center(child: CircularProgressIndicator());
     return RefreshIndicator(
       onRefresh: _charger,
-      child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 32), children: [
+      child: ListView(padding: marges(context, haut: 8, bas: 32), children: [
+        if (widget.entete != null) Padding(padding: const EdgeInsets.only(bottom: 14), child: widget.entete),
         if (_date != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Avis(Icons.cloud_off_outlined, 'Sans réseau. Données du ${quand(_date!.toIso8601String())}.')),
-        if (_donnees == null) Panneau(enfants: [Text(_erreur!), Bouton('Réessayer', genre: Genre.second, action: _charger)])
+        if (attente) const Center(child: CircularProgressIndicator())
+        else if (_donnees == null) Panneau(enfants: [Text(_erreur!), Bouton('Réessayer', genre: Genre.second, action: _charger)])
         else for (final e in widget.montrer(context, _donnees, _charger)) Padding(padding: const EdgeInsets.only(bottom: 14), child: e),
       ]),
     );

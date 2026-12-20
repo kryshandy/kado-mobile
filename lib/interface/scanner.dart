@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -45,14 +47,14 @@ class _ScannerState extends State<Scanner> {
   Widget build(BuildContext context) => Column(spacing: 14, children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(28),
-          child: AspectRatio(
-            aspectRatio: 1,
+          child: SizedBox.square(
+            dimension: min(440, min(MediaQuery.sizeOf(context).width - 32, MediaQuery.sizeOf(context).height * .6)), // entier à l'écran, même téléphone couché
             child: Stack(fit: StackFit.expand, children: [
               MobileScanner(
                 controller: _camera, onDetect: _detecte,
                 errorBuilder: (_, erreur) => ColoredBox(
                   color: Couleurs.nuit,
-                  child: Center(child: Padding(
+                  child: Center(child: SingleChildScrollView(
                     padding: const EdgeInsets.all(24),
                     child: Text(
                       erreur.errorCode == MobileScannerErrorCode.permissionDenied ? 'Autorisez l’appareil photo pour Kado dans les réglages du téléphone.' : 'L’appareil photo ne répond pas.',

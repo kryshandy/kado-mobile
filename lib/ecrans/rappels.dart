@@ -93,7 +93,7 @@ class _RappelsState extends State<Rappels> {
     final veille = Kado.de(context).veille;
     final texte = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Mes rappels')),
+      appBar: AppBar(title: const Titre('Mes rappels')),
       body: Lecture('/me/reminders', montrer: (context, r, recharger) {
         _recharger = recharger;
         final suivant = r['next'];
@@ -121,16 +121,16 @@ class _RappelsState extends State<Rappels> {
             if (r['enabled']) ...[
               DropdownButtonFormField<String>(
                 initialValue: r['frequency'],
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Fréquence'),
+                isExpanded: true, isDense: false,
+                decoration: champChoix('Fréquence'),
                 items: [for (final MapEntry(:key, :value) in _frequences.entries) DropdownMenuItem(value: key, child: Text(value))],
                 onChanged: (v) => _changer({'frequency': v!}),
               ),
               if (r['frequency'] != 'DAILY')
                 DropdownButtonFormField<int>(
                   initialValue: r['weekday'],
-                  isExpanded: true,
-                  decoration: InputDecoration(labelText: r['frequency'] == 'MONTHLY' ? 'Le premier' : 'Le'),
+                  isExpanded: true, isDense: false,
+                  decoration: champChoix(r['frequency'] == 'MONTHLY' ? 'Le premier' : 'Le'),
                   items: [for (final (i, j) in _jours.indexed) DropdownMenuItem(value: i + 1, child: Text(j))],
                   onChanged: (v) => _changer({'weekday': v!}),
                 ),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 
@@ -76,14 +77,14 @@ class _CaisseState extends State<Caisse> {
       fin = 'Sans réseau : le client a 3 jours pour l’ajouter.';
     }
     if (!mounted) return;
-    await _page('Faites scanner ce code', [Text(fcfa(_montant), textAlign: TextAlign.center, style: titre(34)), Qr(qr, sens: 'Code du ticket à scanner par le client'), Text(fin, textAlign: TextAlign.center, style: const TextStyle(color: Couleurs.gris))]);
+    await _page('Faites scanner ce code', [FittedBox(fit: BoxFit.scaleDown, child: Text(fcfa(_montant), style: titre(34))), Qr(qr, sens: 'Code du ticket à scanner par le client'), Text(fin, textAlign: TextAlign.center, style: const TextStyle(color: Couleurs.gris))]);
     _fini();
   }
 
   Future<void> _page(String titre, List<Widget> enfants, {String bouton = 'Client suivant'}) => Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (context) => Scaffold(
-          appBar: AppBar(title: Text(titre)),
-          body: ListView(padding: const EdgeInsets.all(20), children: [
+          appBar: AppBar(title: Titre(titre)),
+          body: ListView(padding: marges(context, cote: 20, haut: 20), children: [
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 18, children: [...enfants, Bouton(bouton, action: () => Navigator.pop(context))]),
           ]),
         ),
@@ -97,8 +98,8 @@ class _CaisseState extends State<Caisse> {
 
   Future<String?> _scanner(String titre, String type, String consigne) => Navigator.of(context).push(MaterialPageRoute<String>(
         builder: (context) => Scaffold(
-          appBar: AppBar(title: Text(titre)),
-          body: ListView(padding: const EdgeInsets.all(16), children: [Scanner(types: type, consigne: consigne, lu: (j) => Navigator.pop(context, j))]),
+          appBar: AppBar(title: Titre(titre)),
+          body: ListView(padding: marges(context), children: [Scanner(types: type, consigne: consigne, lu: (j) => Navigator.pop(context, j))]),
         ),
       ));
 
@@ -164,12 +165,20 @@ class _CaisseState extends State<Caisse> {
     final choisi = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Autoriser cet appareil'),
         content: Column(mainAxisSize: MainAxisSize.min, spacing: 16, children: [
           const Text('Il pourra donner des tickets au nom de votre commerce. Vous pouvez le bloquer à tout moment depuis le site, page « Caisses ».'),
-          TextField(controller: nom, maxLength: 60, decoration: const InputDecoration(labelText: 'Nom de cet appareil', counterText: '')),
+          TextField(controller: nom, maxLength: 60, decoration: const InputDecoration(labelText: 'Son nom', counterText: '')),
+          // Dans ce qui défile : téléphone couché et clavier ouvert, il reste trop peu de hauteur pour des boutons fixes.
+          Align(
+            alignment: Alignment.centerRight,
+            child: OverflowBar(spacing: 8, overflowAlignment: OverflowBarAlignment.end, children: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
+              TextButton(onPressed: () => Navigator.pop(context, nom.text.trim()), child: const Text('Autoriser')),
+            ]),
+          ),
         ]),
-        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')), TextButton(onPressed: () => Navigator.pop(context, nom.text.trim()), child: const Text('Autoriser'))],
       ),
     );
     if (choisi == null || choisi.length < 2) return;
@@ -185,8 +194,8 @@ class _CaisseState extends State<Caisse> {
         context,
         StatefulBuilder(
           builder: (context, redessiner) => Scaffold(
-            appBar: AppBar(title: const Text('Ventes gardées')),
-            body: ListView(padding: const EdgeInsets.all(16), children: [
+            appBar: AppBar(title: const Titre('Ventes gardées')),
+            body: ListView(padding: marges(context), children: [
               Bouton('Envoyer maintenant', action: () async {
                 await session.horsLigne.envoyerVentes(_id);
                 await _relire();
@@ -223,41 +232,42 @@ class _CaisseState extends State<Caisse> {
     return Scaffold(
       appBar: AppBar(
         title: session.emplois.length < 2
-            ? Text(_emploi['merchant'])
+            ? Titre(_emploi['merchant'])
             : DropdownButton<String>(
-                value: _id, underline: const SizedBox.shrink(), isExpanded: true, style: titre(18, couleur: Couleurs.encre),
-                items: [for (final j in session.emplois) DropdownMenuItem(value: j['merchantId'], child: Text(j['merchant'], overflow: TextOverflow.ellipsis))],
+                value: _id, underline: const SizedBox.shrink(), isExpanded: true, itemHeight: null, style: titre(18, couleur: Couleurs.encre),
+                selectedItemBuilder: (_) => [for (final j in session.emplois) SizedBox(height: 48, child: Titre(j['merchant']))],
+                items: [for (final j in session.emplois) DropdownMenuItem(value: j['merchantId'], child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(j['merchant'])))],
                 onChanged: (id) => session.choisirCommerce(id!),
               ),
         actions: [IconButton(onPressed: widget.versCartes, tooltip: 'Mes cartes', icon: const Icon(Icons.wallet_outlined))],
       ),
-      body: SafeArea(
-        child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
-          Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 12, children: [
-            if (!actif) Avis(Icons.hourglass_empty, _emploi['status'] == 'PENDING' ? 'Kado vérifie encore votre dossier. Vous pourrez donner des points après l’accord.' : 'Ce commerce ne peut pas donner de points pour le moment.'),
-            if (attente + refus > 0)
-              Avis(Icons.sync, [if (attente > 0) '$attente vente${attente > 1 ? 's' : ''} à envoyer', if (refus > 0) '$refus refusée${refus > 1 ? 's' : ''}'].join(', '), toucher: _voirVentes),
-            Panneau(enfants: [
-              const Text('Montant de l’achat', textAlign: TextAlign.center, style: TextStyle(color: Couleurs.gris)),
-              SizedBox(height: 56, child: FittedBox(fit: BoxFit.scaleDown, child: Text(fcfa(_montant), style: titre(40)))), // hauteur fixe : les touches ne bougent pas pendant la saisie
-            ]),
-            GridView.count(
-              crossAxisCount: 3, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 1.9,
-              children: [
-                for (final t in const ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0']) _Touche(onTap: () => _taper(t), child: Text(t, style: titre(24, poids: FontWeight.w700))),
-                _Touche(onTap: () => _taper(''), child: const Icon(Icons.backspace_outlined, semanticLabel: 'Effacer le dernier chiffre')),
-              ],
-            ),
-            Bouton('Afficher le code', genre: Genre.accent, icone: Icons.qr_code_2, action: _montant == 0 || !actif ? null : _afficher),
-            Bouton('Scanner le client', genre: Genre.second, icone: Icons.qr_code_scanner, action: _montant == 0 || !actif ? null : _client),
-            Bouton('Remettre un cadeau', genre: Genre.second, icone: Icons.card_giftcard, action: actif ? _cadeau : null),
-            if (_autorisee)
-              Text('Caisse « ${_caisse!['nom']} », prête sans réseau.', textAlign: TextAlign.center, style: const TextStyle(color: Couleurs.gris, fontSize: 13))
-            else if (_lue && _gerant)
-              Panneau(toucher: _autoriser, enfants: const [Rangee(debut: Icon(Icons.cloud_off_outlined), titre: 'Travailler sans réseau', sous: 'Autorisez cet appareil une fois, il pourra continuer pendant les coupures.', fin: Icon(Icons.chevron_right))]),
+      body: ListView(padding: marges(context, haut: 4), children: [
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 12, children: [
+          if (!actif) Avis(Icons.hourglass_empty, _emploi['status'] == 'PENDING' ? 'Kado vérifie encore votre dossier. Vous pourrez donner des points après l’accord.' : 'Ce commerce ne peut pas donner de points pour le moment.'),
+          if (attente + refus > 0)
+            Avis(Icons.sync, [if (attente > 0) '$attente vente${attente > 1 ? 's' : ''} à envoyer', if (refus > 0) '$refus refusée${refus > 1 ? 's' : ''}'].join(', '), toucher: _voirVentes),
+          Panneau(enfants: [
+            const Text('Montant de l’achat', textAlign: TextAlign.center, style: TextStyle(color: Couleurs.gris)),
+            SizedBox(height: 56, child: FittedBox(fit: BoxFit.scaleDown, child: Text(fcfa(_montant), style: titre(40)))), // hauteur fixe : les touches ne bougent pas pendant la saisie
           ]),
+          GridView(
+            shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), padding: EdgeInsets.zero,
+            // Hauteur de touche fixe : elle suit la taille du texte, pas la largeur de l'écran.
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 8, crossAxisSpacing: 8, mainAxisExtent: max(56, MediaQuery.textScalerOf(context).scale(24) * 1.5)),
+            children: [
+              for (final t in const ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0']) _Touche(onTap: () => _taper(t), child: Text(t, style: titre(24, poids: FontWeight.w700))),
+              _Touche(onTap: () => _taper(''), child: const Icon(Icons.backspace_outlined, semanticLabel: 'Effacer le dernier chiffre')),
+            ],
+          ),
+          Bouton('Afficher le code', genre: Genre.accent, icone: Icons.qr_code_2, action: _montant == 0 || !actif ? null : _afficher),
+          Bouton('Scanner le client', genre: Genre.second, icone: Icons.qr_code_scanner, action: _montant == 0 || !actif ? null : _client),
+          Bouton('Remettre un cadeau', genre: Genre.second, icone: Icons.card_giftcard, action: actif ? _cadeau : null),
+          if (_autorisee)
+            Text('Caisse « ${_caisse!['nom']} », prête sans réseau.', textAlign: TextAlign.center, style: const TextStyle(color: Couleurs.gris, fontSize: 13))
+          else if (_lue && _gerant)
+            Panneau(toucher: _autoriser, enfants: const [Rangee(debut: Icon(Icons.cloud_off_outlined), titre: 'Travailler sans réseau', sous: 'Autorisez cet appareil une fois, il pourra continuer pendant les coupures.', fin: Icon(Icons.chevron_right))]),
         ]),
-      ),
+      ]),
     );
   }
 }

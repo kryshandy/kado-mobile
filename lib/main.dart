@@ -77,6 +77,8 @@ class _ApplicationState extends State<Application> with WidgetsBindingObserver {
           locale: const Locale('fr'),
           supportedLocales: const [Locale('fr')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          // Texte agrandi dans les réglages du téléphone : suivi jusqu'au double, moins sur un petit écran pour ne pas casser les mots.
+          builder: (context, page) => MediaQuery.withClampedTextScaling(maxScaleFactor: ((MediaQuery.sizeOf(context).shortestSide - 180) / 100).clamp(1, 2), child: page!),
           home: const _Entree(),
         ),
       );
