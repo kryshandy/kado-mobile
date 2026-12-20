@@ -93,6 +93,26 @@ void main() {
       expect((await rouverte.caisse('m'))!['ventes'].every((v) => v['etat'] == 'ENVOYEE'), isTrue);
     });
 
+    test('une caisse bloquée le sait et garde ses refus', () async {
+      final caisse = ouvrirApplication();
+      await caisse.autoriserCaisse('m', 'Comptoir');
+      await caisse.vendre(commerce: 'm', montant: 100);
+      serveur = (_) => reponse({'results': [{'status': 'REJECTED', 'code': 'DEVICE_REVOKED', 'message': 'Cet appareil n’est plus autorisé.'}]});
+      await caisse.envoyerVentes('m');
+      final c = (await caisse.caisse('m'))!;
+      expect((c['bloquee'], c['ventes'].single['etat']), (true, 'REFUSEE'));
+    });
+
+    test('trop d’essais au renouvellement ne déconnecte personne', () async {
+      await coffre.ecrire('refresh', 'r1');
+      serveur = (d) => d.url.path.endsWith('/auth/refresh') ? reponse({'error': {'code': 'TOO_MANY_REQUESTS', 'message': ''}}, 429) : reponse({'error': {'code': 'UNAUTHENTICATED', 'message': ''}}, 401);
+      final api = ouvrirApplication().api;
+      var dehors = false;
+      api.surDeconnexion = () => dehors = true;
+      await expectLater(api.appeler('GET', '/me'), throwsA(isA<ErreurKado>()));
+      expect(dehors, isFalse);
+    });
+
     test('un ticket scanné sans réseau est réclamé au retour', () async {
       reseau = false;
       final client = ouvrirApplication();
@@ -102,6 +122,19 @@ void main() {
       serveur = (_) => reponse({'merchant': {'name': 'Marché Horizon'}});
       expect(await client.reclamerTickets('moi'), ['Votre ticket de Marché Horizon est ajouté.']);
       expect(await client.tickets('moi'), isEmpty);
+    });
+
+    test('un ticket en cours de scan n’est pas réclamé une seconde fois', () async {
+      final client = ouvrirApplication();
+      var appels = 0;
+      late Future<List<String>> envoi;
+      serveur = (_) {
+        if (++appels == 1) envoi = client.reclamerTickets('moi'); // l'envoi automatique part pendant que le scan attend sa réponse
+        return reponse({'merchant': {'name': 'Marché Horizon'}});
+      };
+      await client.reclamer('moi', 'T2.lent');
+      expect(await envoi, isEmpty);
+      expect(appels, 1);
     });
 
     test('un ticket refusé est retiré, une panne du serveur le garde', () async {

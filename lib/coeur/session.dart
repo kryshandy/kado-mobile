@@ -17,6 +17,7 @@ class Session extends ChangeNotifier {
   final Veille veille;
   Map<String, dynamic>? moi;
   bool pret = false;
+  final aRelire = ValueNotifier(0); // les écrans ouverts relisent leurs données quand il change
   final annonces = StreamController<String>.broadcast();
 
   String get compte => moi!['id'];
@@ -56,6 +57,7 @@ class Session extends ChangeNotifier {
       await _profil();
       await horsLigne.preparerTelephone(compte);
       (await horsLigne.reclamerTickets(compte)).forEach(annonces.add);
+      aRelire.value++;
       if (api.commerce != null) await horsLigne.envoyerVentes(api.commerce!);
       notifyListeners();
     } on ErreurKado catch (_) {
@@ -71,7 +73,9 @@ class Session extends ChangeNotifier {
     if (moi == null) return;
     try {
       if ((await horsLigne.tickets(compte)).isNotEmpty) {
-        (await horsLigne.reclamerTickets(compte)).forEach(annonces.add);
+        final bilans = await horsLigne.reclamerTickets(compte);
+        bilans.forEach(annonces.add);
+        if (bilans.isNotEmpty) aRelire.value++;
         notifyListeners();
       }
       if (api.commerce != null) await horsLigne.envoyerVentes(api.commerce!);

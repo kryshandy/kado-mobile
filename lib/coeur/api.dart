@@ -61,10 +61,18 @@ class Api {
     }
     if (reponse.statusCode < 300 && json != null) return json;
     final erreur = json is Map ? json['error'] : null;
-    if (erreur is Map) throw ErreurKado(erreur['code'], erreur['message']);
+    if (erreur is Map) throw ErreurKado(erreur['code'], '${erreur['message']} ${_premier(erreur['details'])}'.trim());
     // Page d'un relais ou d'un portail Wi-Fi : ce n'est pas Kado qui a répondu.
     throw const ErreurKado('HORS_RESEAU', 'Kado ne répond pas pour le moment.');
   }
+
+  /// Ce qui ne va pas, dans le premier champ refusé. Comme sur le site.
+  String _premier(dynamic details) => switch (details) {
+        String texte => texte,
+        Map champs when champs.isNotEmpty => _premier(champs.values.first),
+        List liste when liste.isNotEmpty => _premier(liste.first),
+        _ => '',
+      };
 
   Future<void> _garder(Map<String, dynamic> jetons) async {
     if (jetons['refresh'] != null) await coffre.ecrire('refresh', jetons['refresh']);
@@ -111,7 +119,7 @@ class Api {
     try {
       await renouveler();
     } on ErreurKado catch (e) {
-      if (!e.horsReseau) surDeconnexion?.call();
+      if (e.code == 'UNAUTHENTICATED') surDeconnexion?.call(); // trop d'essais ou panne : la session reste bonne
       rethrow;
     }
     return _envoyer(methode, chemin, corps);

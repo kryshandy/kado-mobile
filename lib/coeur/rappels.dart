@@ -20,6 +20,9 @@ String _quantite(int n, String unite) {
   return unite == 'CUMULATIVE_AMOUNT' ? '$nombre FCFA' : '$nombre ${unite == 'STAMPS' ? 'tampon' : 'point'}${n > 1 ? 's' : ''}';
 }
 
+/// « chez Jus Baobab », mais jamais « chez Chez Mama Ngono ».
+String chez(String nom) => 'chez ${nom.replaceFirst(RegExp('^chez ', caseSensitive: false), '')}';
+
 typedef _Cadeau = ({String label, String shop, String merchantId, DateTime fin});
 
 List<_Cadeau> _cadeaux(List cartes, DateTime at) => [
@@ -37,9 +40,9 @@ Rappel? _fin(List<_Cadeau> cadeaux, DateTime at) {
   if (proches.isEmpty) return null;
   final c = proches.first;
   if (proches.length > 1) {
-    return (at: at, title: '${proches.length} cadeaux expirent bientôt', body: 'Le premier, ${c.label} chez ${c.shop}, le ${dateEcrite(c.fin)}.', path: '/app/cadeaux', merchantId: c.merchantId);
+    return (at: at, title: '${proches.length} cadeaux expirent bientôt', body: 'Le premier, ${c.label} ${chez(c.shop)}, le ${dateEcrite(c.fin)}.', path: '/app/cadeaux', merchantId: c.merchantId);
   }
-  return (at: at, title: 'Votre cadeau expire ${reste(c) == 1 ? 'demain' : 'dans ${reste(c)} jours'}', body: '${_capitale(c.label)} chez ${c.shop}.', path: '/app/cadeaux', merchantId: c.merchantId);
+  return (at: at, title: 'Votre cadeau expire ${reste(c) == 1 ? 'demain' : 'dans ${reste(c)} jours'}', body: '${_capitale(c.label)} ${chez(c.shop)}.', path: '/app/cadeaux', merchantId: c.merchantId);
 }
 
 /// Un seul sujet, le plus utile : un cadeau, sinon un cadeau proche, sinon une boutique oubliée.
@@ -47,8 +50,8 @@ Rappel? _periodique(List cartes, List<_Cadeau> cadeaux, DateTime at) {
   if (cadeaux.isNotEmpty) {
     final c = cadeaux.first;
     return cadeaux.length > 1
-        ? (at: at, title: '${cadeaux.length} cadeaux vous attendent', body: 'Le premier, ${c.label} chez ${c.shop}, expire le ${dateEcrite(c.fin)}.', path: '/app/cadeaux', merchantId: c.merchantId)
-        : (at: at, title: 'Un cadeau vous attend', body: '${_capitale(c.label)} chez ${c.shop}, jusqu’au ${dateEcrite(c.fin)}.', path: '/app/cadeaux', merchantId: c.merchantId);
+        ? (at: at, title: '${cadeaux.length} cadeaux vous attendent', body: 'Le premier, ${c.label} ${chez(c.shop)}, expire le ${dateEcrite(c.fin)}.', path: '/app/cadeaux', merchantId: c.merchantId)
+        : (at: at, title: 'Un cadeau vous attend', body: '${_capitale(c.label)} ${chez(c.shop)}, jusqu’au ${dateEcrite(c.fin)}.', path: '/app/cadeaux', merchantId: c.merchantId);
   }
   Rappel pour(Map carte, String title, String body) =>
       (at: at, title: title, body: body, path: '/app/cartes/${carte['merchant']['id']}', merchantId: carte['merchant']['id']);
@@ -59,7 +62,7 @@ Rappel? _periodique(List cartes, List<_Cadeau> cadeaux, DateTime at) {
     final p = _enRoute(c);
     if (p != null && (programme == null || _part(p) > _part(programme))) (proche, programme) = (c, p);
   }
-  if (proche != null) return pour(proche, 'Votre cadeau approche', 'Encore ${_quantite(programme!['next'] - programme['value'], programme['unit'])} chez ${proche['merchant']['name']}.');
+  if (proche != null) return pour(proche, 'Votre cadeau approche', 'Encore ${_quantite(programme!['next'] - programme['value'], programme['unit'])} ${chez(proche['merchant']['name'])}.');
 
   Map? oubliee;
   for (final c in cartes) {

@@ -69,13 +69,17 @@ class Panneau extends StatelessWidget {
   final Color couleur;
   final VoidCallback? toucher;
   @override
-  Widget build(BuildContext context) => Material(
-        color: couleur,
-        borderRadius: BorderRadius.circular(18),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: toucher,
-          child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 10, children: enfants)),
+  Widget build(BuildContext context) => Semantics(
+        container: true, // sinon un lecteur d'écran confond deux panneaux voisins
+        button: toucher != null,
+        child: Material(
+          color: couleur,
+          borderRadius: BorderRadius.circular(18),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: toucher,
+            child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 10, children: enfants)),
+          ),
         ),
       );
 }
@@ -143,18 +147,24 @@ class _LectureState extends State<Lecture> {
   dynamic _donnees;
   DateTime? _date;
   String? _erreur;
-  Timer? _minuterie;
+  late final Timer _minuterie;
+  late final ValueNotifier<int> _aRelire = context.getInheritedWidgetOfExactType<Kado>()!.notifier!.aRelire;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _charger());
-    if (widget.toutes != null) _minuterie = Timer.periodic(widget.toutes!, (_) => _charger());
+    _aRelire.addListener(_charger);
+    // Sinon, on n'insiste que si l'écran montre une vieille copie ou une erreur : le bandeau disparaît avec le retour du réseau.
+    _minuterie = Timer.periodic(widget.toutes ?? const Duration(seconds: 15), (_) {
+      if (widget.toutes != null || _date != null || _erreur != null) _charger();
+    });
   }
 
   @override
   void dispose() {
-    _minuterie?.cancel();
+    _minuterie.cancel();
+    _aRelire.removeListener(_charger);
     super.dispose();
   }
 

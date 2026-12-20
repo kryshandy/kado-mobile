@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../coeur/api.dart';
-import '../coeur/rappels.dart' show distance, ecrireDistance;
+import '../coeur/rappels.dart' show chez, distance, ecrireDistance;
 import '../coeur/systeme.dart' show Point;
 import '../interface/communs.dart';
 import '../interface/marque.dart';
@@ -76,7 +76,7 @@ class _Cartes extends StatelessWidget {
           builder: (_, t) => (t.data ?? const []).isEmpty ? const SizedBox.shrink() : Avis(Icons.sync, '${t.data!.length > 1 ? '${t.data!.length} tickets gardés' : 'Un ticket gardé'} : ajout automatique au retour du réseau.'),
         ),
         if (cadeaux.isNotEmpty)
-          Avis(Icons.card_giftcard, cadeaux.length > 1 ? '${cadeaux.length} cadeaux vous attendent' : '${cadeaux[0]['label']} chez ${cadeaux[0]['commerce']['name']}',
+          Avis(Icons.card_giftcard, cadeaux.length > 1 ? '${cadeaux.length} cadeaux vous attendent' : '${cadeaux[0]['label']} ${chez(cadeaux[0]['commerce']['name'])}',
               toucher: () => ouvrirPage(context, const _PageCadeaux())),
         if (cartes.isNotEmpty && session.veille.proposer)
           Avis(Icons.notifications_none, 'Être prévenu avant qu’un cadeau expire', toucher: () => ouvrirPage(context, const Rappels())),
@@ -141,19 +141,20 @@ class _Scan extends StatefulWidget {
 
 class _ScanState extends State<_Scan> {
   Widget? _bilan;
+  bool _attente = false;
 
   Future<void> _lu(String jeton) async {
     final session = context.getInheritedWidgetOfExactType<Kado>()!.notifier!;
-    setState(() => _bilan = const Center(child: CircularProgressIndicator()));
+    setState(() { _bilan = const Center(child: CircularProgressIndicator()); _attente = true; });
     Widget bilan;
     try {
       bilan = Gain(await session.horsLigne.reclamer(session.compte, jeton));
     } on ErreurKado catch (e) {
-      bilan = e.horsReseau
-          ? const _Vide('Ticket bien gardé', 'Pas de réseau pour le moment. Votre ticket sera ajouté tout seul au retour du réseau. S’il a été affiché par une caisse sans réseau, vous avez 3 jours. Sinon, 10 minutes.')
+      bilan = e.aRetenter
+          ? const _Vide('Ticket bien gardé', 'Kado est injoignable pour le moment. Votre ticket sera ajouté tout seul au retour du réseau. S’il a été affiché par une caisse sans réseau, vous avez 3 jours. Sinon, 10 minutes.')
           : _Vide('Ticket non ajouté', e.message);
     }
-    if (mounted) setState(() => _bilan = bilan);
+    if (mounted) setState(() { _bilan = bilan; _attente = false; });
   }
 
   @override
@@ -161,7 +162,7 @@ class _ScanState extends State<_Scan> {
         if (_bilan != null) ...[
           _bilan!,
           const SizedBox(height: 14),
-          Bouton('Scanner un autre ticket', genre: Genre.second, action: () => setState(() => _bilan = null)),
+          Bouton('Scanner un autre ticket', genre: Genre.second, action: _attente ? null : () => setState(() => _bilan = null)),
         ] else ...[
           Scanner(types: 'TO', consigne: 'Visez le code affiché par le commerçant après votre achat.', lu: _lu),
           const SizedBox(height: 14),
@@ -189,7 +190,7 @@ class Gain extends StatelessWidget {
             child: Column(spacing: 8, children: [
               Text(p == null ? 'Achat enregistré' : '+${nombre(p['gained'])}', style: titre(p == null ? 26 : 60, couleur: p == null ? Colors.white : Couleurs.orange)),
               Text(
-                p == null ? 'Cet achat n’atteint pas la règle de ce commerce.' : '${switch (p['unit']) { 'STAMPS' => p['gained'] > 1 ? 'tampons' : 'tampon', 'POINTS' => 'points', _ => 'FCFA comptés' }} chez ${commerce['name']}',
+                p == null ? 'Cet achat n’atteint pas la règle de ce commerce.' : '${switch (p['unit']) { 'STAMPS' => p['gained'] > 1 ? 'tampons' : 'tampon', 'POINTS' => 'points', _ => 'FCFA comptés' }} ${chez(commerce['name'])}',
                 style: titre(18, poids: FontWeight.w700, couleur: Colors.white),
               ),
               Text('Achat de ${fcfa(gain['amount'])}, ${quand(gain['occurredAt'])}${gain['replayed'] == true ? '. Déjà compté : vous n’avez rien perdu.' : ''}'),
@@ -286,28 +287,32 @@ class Cadeau extends StatefulWidget {
 class _CadeauState extends State<Cadeau> {
   Map? _code;
   bool _recu = false;
+  Widget get _fete => Text('Bon cadeau !', textAlign: TextAlign.center, style: titre(34, couleur: Couleurs.vert));
 
   @override
   Widget build(BuildContext context) {
-    final api = Kado.de(context).api;
+    final session = Kado.de(context);
+    final api = session.api;
     final texte = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Mon cadeau')),
       body: _recu
-          ? Center(child: Text('Bon cadeau !', style: titre(34, couleur: Couleurs.vert)))
+          ? Center(child: _fete)
           // On guette le scan de la caisse.
           : Lecture('/me/cards', toutes: const Duration(seconds: 3), montrer: (context, cartes, _) {
               final c = cadeauxDe(cartes).where((c) => c['id'] == widget.id).firstOrNull;
+              if (c == null && _code != null) return [const SizedBox(height: 120), _fete]; // la caisse vient de confirmer la remise
               if (c == null) return const [_Vide('Ce cadeau n’est plus disponible', 'Il a été utilisé, ou sa date est passée.')];
               return [
                 Text(c['label'], style: texte.headlineMedium),
-                Text('Chez ${c['commerce']['name']}, jusqu’au ${jour(c['expiresAt'])}.', style: const TextStyle(color: Couleurs.gris)),
+                Text('À utiliser ${chez(c['commerce']['name'])}, jusqu’au ${jour(c['expiresAt'])}.', style: const TextStyle(color: Couleurs.gris)),
                 if (c['status'] == 'RESERVED')
                   Panneau(couleur: Couleurs.sable, enfants: [
                     Text('La caisse a scanné votre cadeau', style: texte.titleMedium),
                     const Text('Confirmez seulement quand vous l’avez en main.'),
                     Bouton('J’ai reçu mon cadeau', genre: Genre.accent, action: () async {
                       await api.appeler('POST', '/me/rewards/${widget.id}/confirm');
+                      session.aRelire.value++;
                       if (mounted) setState(() => _recu = true);
                     }),
                   ])
