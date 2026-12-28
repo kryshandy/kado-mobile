@@ -259,8 +259,8 @@ class _CaisseState extends State<Caisse> {
               _Touche(onTap: () => _taper(''), child: const Icon(Icons.backspace_outlined, semanticLabel: 'Effacer le dernier chiffre')),
             ],
           ),
-          Bouton('Afficher le code', genre: Genre.accent, icone: Icons.qr_code_2, action: _montant == 0 || !actif ? null : _afficher),
-          Bouton('Scanner le client', genre: Genre.second, icone: Icons.qr_code_scanner, action: _montant == 0 || !actif ? null : _client),
+          Bouton('Scanner le client', genre: Genre.accent, icone: Icons.qr_code_scanner, action: _montant == 0 || !actif ? null : _client),
+          Bouton('Afficher le code', genre: Genre.second, icone: Icons.qr_code_2, action: _montant == 0 || !actif ? null : _afficher),
           Bouton('Remettre un cadeau', genre: Genre.second, icone: Icons.card_giftcard, action: actif ? _cadeau : null),
           if (_autorisee)
             Text('Caisse « ${_caisse!['nom']} », prête sans réseau.', textAlign: TextAlign.center, style: const TextStyle(color: Couleurs.gris, fontSize: 13))
