@@ -67,20 +67,27 @@ class _CaisseState extends State<Caisse> {
 
   Future<void> _afficher() async {
     String qr, fin;
+    String? ticketId;
     try {
       final r = await session.api.appeler('POST', '/cashier/tickets', {'amount': _montant});
       qr = r['qrUrl'];
-      fin = 'Valable jusqu’à ${heure(DateTime.parse(r['expiresAt']).toLocal())}.';
+      ticketId = r['ticketId']?.toString();
+      fin = 'Valable jusqu\u2019\u00e0 ${heure(DateTime.parse(r['expiresAt']).toLocal())}.';
     } on ErreurKado catch (e) {
       if (!e.horsReseau) rethrow;
       qr = (await _signer())['jeton'];
-      fin = 'Sans réseau : le client a 3 jours pour l’ajouter.';
+      fin = 'Sans r\u00e9seau : le client a 3 jours pour l\u2019ajouter.';
     }
     if (!mounted) return;
-    await _page('Faites scanner ce code', [FittedBox(fit: BoxFit.scaleDown, child: Text(fcfa(_montant), style: titre(34))), Qr(qr, sens: 'Code du ticket à scanner par le client'), Text(fin, textAlign: TextAlign.center, style: const TextStyle(color: Couleurs.gris))]);
+    if (ticketId == null) {
+      await _page('Faites scanner ce code', [FittedBox(fit: BoxFit.scaleDown, child: Text(fcfa(_montant), style: titre(34))), Qr(qr, sens: 'Code du ticket \u00e0 scanner par le client'), Text(fin, textAlign: TextAlign.center, style: const TextStyle(color: Couleurs.gris))]);
+    } else {
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (context) => _EcranTicket(ticketId: ticketId!, montant: _montant, qr: qr, fin: fin),
+      ));
+    }
     _fini();
   }
-
   Future<void> _page(String titre, List<Widget> enfants, {String bouton = 'Client suivant'}) => Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (context) => Scaffold(
           appBar: AppBar(title: Titre(titre)),
@@ -270,6 +277,84 @@ class _CaisseState extends State<Caisse> {
       ]),
     );
   }
+}
+
+class _EcranTicket extends StatefulWidget {
+  const _EcranTicket({required this.ticketId, required this.montant, required this.qr, required this.fin});
+  final String ticketId;
+  final int montant;
+  final String qr;
+  final String fin;
+  @override
+  State<_EcranTicket> createState() => _EcranTicketState();
+}
+
+class _EcranTicketState extends State<_EcranTicket> {
+  Timer? _minuterie;
+  bool _recu = false;
+  bool _chargement = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _verifier();
+    _minuterie = Timer.periodic(const Duration(seconds: 3), (_) => _verifier());
+  }
+
+  @override
+  void dispose() {
+    _minuterie?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _verifier() async {
+    if (_recu || _chargement) return;
+    _chargement = true;
+    try {
+      final session = context.getInheritedWidgetOfExactType<Kado>()!.notifier!;
+      final r = await session.api.appeler('GET', '/cashier/tickets/${widget.ticketId}');
+      if (mounted && r is Map && r['used'] == true) {
+        setState(() => _recu = true);
+        _minuterie?.cancel();
+      }
+    } on ErreurKado catch (_) {
+      // On réessaiera au prochain tour.
+    } finally {
+      _chargement = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Titre('Faites scanner ce code')),
+        body: ListView(
+          padding: marges(context, cote: 20, haut: 20),
+          children: [
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 18, children: [
+              FittedBox(fit: BoxFit.scaleDown, child: Text(fcfa(widget.montant), style: titre(34))),
+              if (_recu)
+                Semantics(
+                  liveRegion: true,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 22),
+                    decoration: BoxDecoration(color: Couleurs.vert, borderRadius: BorderRadius.circular(28)),
+                    child: Column(spacing: 8, children: [
+                      const Icon(Icons.check_circle, color: Colors.white, size: 44),
+                      Text('Points re\u00e7us', textAlign: TextAlign.center, style: titre(28, couleur: Colors.white)),
+                      const Text('Le client a bien re\u00e7u ses points.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white)),
+                    ]),
+                  ),
+                )
+              else ...[
+                Qr(widget.qr, sens: 'Code du ticket \u00e0 scanner par le client'),
+                Text(widget.fin, textAlign: TextAlign.center, style: const TextStyle(color: Couleurs.gris)),
+                const Text('En attente du scan du client...', textAlign: TextAlign.center, style: TextStyle(color: Couleurs.gris)),
+              ],
+              Bouton(_recu ? 'Client suivant' : 'Fermer', action: () => Navigator.pop(context)),
+            ]),
+          ],
+        ),
+      );
 }
 
 class _Touche extends StatelessWidget {

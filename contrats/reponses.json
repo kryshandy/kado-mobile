@@ -1137,5 +1137,9 @@
       }
     ],
     "client": "Awa"
+  },
+  "commerce GET /cashier/tickets/{}": {
+    "ticketId": "c6d935dd-b15b-47e6-b40a-09dfb8e2c1c3",
+    "used": false
   }
 }

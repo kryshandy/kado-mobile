@@ -77,6 +77,9 @@
     "/cashier/tickets": [
       "POST"
     ],
+    "/cashier/tickets/{}": [
+      "GET"
+    ],
     "/cashier/rewards": [
       "POST"
     ],
