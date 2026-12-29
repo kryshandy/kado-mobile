@@ -99,6 +99,10 @@ class Session extends ChangeNotifier {
   Future<List<String>> cartesConnues() async => List<String>.from(await api.coffre.lire(_cleCartesConnues()) ?? const []);
   Future<void> noterCartesConnues(List<String> ids) async => api.coffre.ecrire(_cleCartesConnues(), ids);
 
+  String _cleCartesConnuesInit() => 'cartes_connues_init|$compte';
+  Future<bool> cartesConnuesInitialisees() async => await api.coffre.lire(_cleCartesConnuesInit()) == true;
+  Future<void> noterCartesConnuesInitialisees() async => api.coffre.ecrire(_cleCartesConnuesInit(), true);
+
   Future<void> oublier() async {
     await api.oublier();
     await api.coffre.retirer('session');

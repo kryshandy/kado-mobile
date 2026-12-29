@@ -25,7 +25,7 @@ void main() {
     }
   }
 
-  Future<void> ouvrir(WidgetTester t, {String qui = 'client'}) async {
+  Future<void> ouvrir(WidgetTester t, {String qui = 'client', bool cartesDejaConnues = true}) async {
     // Petit téléphone et texte agrandi : un débordement fait échouer le test.
     t.view.physicalSize = const Size(640, 1280);
     t.view.devicePixelRatio = 2;
@@ -41,6 +41,16 @@ void main() {
     })))
       ..moi = Map<String, dynamic>.from(reponses['$qui GET /me'])
       ..pret = true;
+    if (cartesDejaConnues) {
+      final cartes = reponses['$qui GET /me/cards'];
+      if (cartes is List) {
+        await session.api.coffre.ecrire('cartes_connues|${session.compte}', [for (final c in cartes) (c['merchant'] as Map)['id'].toString()]);
+        await session.api.coffre.ecrire('cartes_connues_init|${session.compte}', true);
+        for (final c in cartes) {
+          await session.api.coffre.ecrire('consentement|${session.compte}|${(c['merchant'] as Map)['id']}', true);
+        }
+      }
+    }
     session.api.commerce = session.emploi?['merchantId'];
     await t.pumpWidget(Application(session: session));
     await passer(t);
@@ -101,6 +111,24 @@ void main() {
     Kado.de(t.element(find.byType(Client))).aRelire.value++;
     await passer(t);
     expect(find.text('Marché Horizon'), findsOneWidget);
+    await fermer(t);
+  });
+
+  testWidgets('une première carte créée par le caissier déclenche la demande de partage', (t) async {
+    final cartes = reponses['client GET /me/cards'];
+    reponses['client GET /me/cards'] = [];
+    addTearDown(() => reponses['client GET /me/cards'] = cartes);
+    await ouvrir(t, cartesDejaConnues: false);
+    // première ouverture sans carte : initialise le suivi sans poser de question
+    expect(find.text('Partager votre prénom et votre sexe avec Marché Horizon ?'), findsNothing);
+    // la carte arrive ensuite (créée par le caissier), au rechargement
+    reponses['client GET /me/cards'] = cartes;
+    Kado.de(t.element(find.byType(Client))).aRelire.value++;
+    await passer(t);
+    expect(find.text('Partager votre prénom et votre sexe avec Marché Horizon ?'), findsOneWidget);
+    await t.tap(find.text('Non merci'));
+    await passer(t);
+    expect(find.text('Partager votre prénom et votre sexe avec Marché Horizon ?'), findsNothing);
     await fermer(t);
   });
 

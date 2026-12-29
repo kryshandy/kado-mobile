@@ -113,7 +113,17 @@ void main() {
       return corps == null ? reponse({'error': {'code': 'NOT_FOUND', 'message': 'Introuvable.'}}, 404) : reponse(corps);
     })), FauxSysteme()..accorde = (notifications: false, heureExacte: false, position: false, precise: true))
       ..pret = true;
-    if (connecte) session.moi = jsonDecode(jsonEncode({...reponses['client GET /me'] as Map, 'id': 'c1', 'firstName': 'Marie-Antoinette', 'lastName': 'Ngo Bassong', 'jobs': jobs ?? []}));
+    if (connecte) {
+      session.moi = jsonDecode(jsonEncode({...reponses['client GET /me'] as Map, 'id': 'c1', 'firstName': 'Marie-Antoinette', 'lastName': 'Ngo Bassong', 'jobs': jobs ?? []}));
+      final cartes = reponses['client GET /me/cards'];
+      if (cartes is List) {
+        await session.api.coffre.ecrire('cartes_connues|${session.compte}', [for (final c in cartes) (c['merchant'] as Map)['id'].toString()]);
+        await session.api.coffre.ecrire('cartes_connues_init|${session.compte}', true);
+        for (final c in cartes) {
+          await session.api.coffre.ecrire('consentement|${session.compte}|${(c['merchant'] as Map)['id']}', true);
+        }
+      }
+    }
     session.api.commerce = session.emploi?['merchantId'];
     await t.pumpWidget(Application(session: session));
     await passer(t);

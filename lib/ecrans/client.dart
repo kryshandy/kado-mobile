@@ -96,23 +96,35 @@ class _Cartes extends StatefulWidget {
 }
 
 class _CartesState extends State<_Cartes> {
-  bool _verifie = false;
+  final _vus = <String>{};
 
   Future<void> _verifierNouvelles(List cartes) async {
-    if (_verifie || !mounted) return;
-    _verifie = true;
+    if (!mounted) return;
     final session = context.getInheritedWidgetOfExactType<Kado>()!.notifier!;
-    final connues = (await session.cartesConnues()).toSet();
     final ids = <String>[for (final c in cartes) (c['merchant'] as Map)['id'].toString()];
-    if (connues.isEmpty) {
-      await session.noterCartesConnues(ids);
+    final aTraiter = ids.where((id) => !_vus.contains(id)).toList();
+    if (aTraiter.isEmpty) {
+      // Même sans nouvelle carte, on marque l'initialisation pour qu'une première
+      // carte arrivant plus tard (ex. scan caissier) ne soit pas prise pour une migration.
+      if (!await session.cartesConnuesInitialisees()) {
+        await session.noterCartesConnuesInitialisees();
+        await session.noterCartesConnues(ids);
+      }
+      return;
+    }
+    _vus.addAll(aTraiter);
+    final initialisees = await session.cartesConnuesInitialisees();
+    final connues = (await session.cartesConnues()).toSet();
+    await session.noterCartesConnuesInitialisees();
+    await session.noterCartesConnues({...connues, ...ids}.toList());
+    if (!initialisees) {
+      // Migration : cartes déjà présentes avant cette version, ne pas redemander.
       for (final id in ids) {
         if (!await session.consentementDejaDemande(id)) await session.noterConsentementDemande(id);
       }
       return;
     }
     final nouvelles = ids.where((id) => !connues.contains(id)).toList();
-    await session.noterCartesConnues({...connues, ...ids}.toList());
     for (final c in cartes) {
       final commerce = Map<String, dynamic>.from(c['merchant'] as Map);
       final id = commerce['id'].toString();
