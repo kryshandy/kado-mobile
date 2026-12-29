@@ -412,19 +412,6 @@ class _DecouvrirState extends State<_Decouvrir> {
                 _ajoutees.contains(b['id'])
                     ? const Row(spacing: 8, children: [Icon(Icons.check_circle, color: Couleurs.vertActif), Flexible(child: Text('Dans mes cartes'))])
                     : Bouton('Ajouter la carte', genre: Genre.second, action: () async {
-                        final oui = await showDialog<bool>(
-                          context: context,
-                          builder: (context) => AlertDialog(
-                            scrollable: true,
-                            title: const Text('Ajouter cette carte ?'),
-                            content: Text('Vous ajoutez la carte de ${b['name']}. Vous pourrez ensuite suivre vos points et vos cadeaux ici.'),
-                            actions: [
-                              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
-                              TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Ajouter')),
-                            ],
-                          ),
-                        );
-                        if (oui != true || !mounted) return;
                         await api.appeler('POST', '/me/cards', {'merchantId': b['id']});
                         if (mounted) setState(() => _ajoutees.add(b['id']));
                       }),
