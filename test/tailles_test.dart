@@ -115,8 +115,7 @@ void main() {
       ..pret = true;
     if (connecte) {
       session.moi = jsonDecode(jsonEncode({...reponses['client GET /me'] as Map, 'id': 'c1', 'firstName': 'Marie-Antoinette', 'lastName': 'Ngo Bassong', 'jobs': jobs ?? []}));
-      final cartes = reponses['client GET /me/cards'];
-      if (cartes is List) {
+      if (connecte) {
         await session.api.coffre.ecrire('cartes_connues|${session.compte}', [for (final c in cartes) (c['merchant'] as Map)['id'].toString()]);
         await session.api.coffre.ecrire('cartes_connues_init|${session.compte}', true);
         for (final c in cartes) {
