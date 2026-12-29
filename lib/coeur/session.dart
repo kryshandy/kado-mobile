@@ -91,6 +91,14 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  String _cleConsentement(String merchantId) => 'consentement|$compte|$merchantId';
+  Future<bool> consentementDejaDemande(String merchantId) async => await api.coffre.lire(_cleConsentement(merchantId)) == true;
+  Future<void> noterConsentementDemande(String merchantId) async => api.coffre.ecrire(_cleConsentement(merchantId), true);
+
+  String _cleCartesConnues() => 'cartes_connues|$compte';
+  Future<List<String>> cartesConnues() async => List<String>.from(await api.coffre.lire(_cleCartesConnues()) ?? const []);
+  Future<void> noterCartesConnues(List<String> ids) async => api.coffre.ecrire(_cleCartesConnues(), ids);
+
   Future<void> oublier() async {
     await api.oublier();
     await api.coffre.retirer('session');

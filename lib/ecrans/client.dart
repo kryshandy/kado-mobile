@@ -54,6 +54,31 @@ class _ClientState extends State<Client> {
 /// Page ouverte par une notification : une carte, sinon les cadeaux.
 Widget pageDeRappel(String chemin) => chemin.startsWith('/app/cartes/') ? _Detail({'id': chemin.split('/').last}) : const _PageCadeaux();
 
+Future<void> demanderPartageInitial(BuildContext context, {required String merchantId, required String nomCommerce}) async {
+  final session = context.getInheritedWidgetOfExactType<Kado>()!.notifier!;
+  if (await session.consentementDejaDemande(merchantId)) return;
+  await session.noterConsentementDemande(merchantId);
+  if (!context.mounted) return;
+  final choix = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      scrollable: true,
+      content: Text('Partager votre prénom et votre sexe avec $nomCommerce ?'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Non merci')),
+        TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Partager')),
+      ],
+    ),
+  );
+  if (choix == true) {
+    try {
+      await session.api.appeler('PATCH', '/me/shops/${merchantId}/sharing', const {'FIRST_NAME': true, 'SEX': true});
+    } on ErreurKado catch (e) {
+      if (context.mounted) annoncer(context, e.message);
+    }
+  }
+}
+
 List<Map> cadeauxDe(List cartes) =>
     [for (final c in cartes) for (final r in c['rewards']) <String, dynamic>{...r, 'commerce': c['merchant']}]..sort((a, b) => a['expiresAt'].compareTo(b['expiresAt']));
 
@@ -64,12 +89,46 @@ class _Vide extends StatelessWidget {
   Widget build(BuildContext context) => Panneau(enfants: [Text(titre, style: Theme.of(context).textTheme.titleMedium), Text(texte, style: const TextStyle(color: Couleurs.gris))]);
 }
 
-class _Cartes extends StatelessWidget {
+class _Cartes extends StatefulWidget {
   const _Cartes();
+  @override
+  State<_Cartes> createState() => _CartesState();
+}
+
+class _CartesState extends State<_Cartes> {
+  bool _verifie = false;
+
+  Future<void> _verifierNouvelles(List cartes) async {
+    if (_verifie || !mounted) return;
+    _verifie = true;
+    final session = context.getInheritedWidgetOfExactType<Kado>()!.notifier!;
+    final connues = (await session.cartesConnues()).toSet();
+    final ids = <String>[for (final c in cartes) (c['merchant'] as Map)['id'].toString()];
+    if (connues.isEmpty) {
+      await session.noterCartesConnues(ids);
+      for (final id in ids) {
+        if (!await session.consentementDejaDemande(id)) await session.noterConsentementDemande(id);
+      }
+      return;
+    }
+    final nouvelles = ids.where((id) => !connues.contains(id)).toList();
+    await session.noterCartesConnues({...connues, ...ids}.toList());
+    for (final c in cartes) {
+      final commerce = Map<String, dynamic>.from(c['merchant'] as Map);
+      final id = commerce['id'].toString();
+      if (!nouvelles.contains(id)) continue;
+      if (await session.consentementDejaDemande(id)) continue;
+      if (!mounted) return;
+      await demanderPartageInitial(context, merchantId: id, nomCommerce: commerce['name']?.toString() ?? '');
+      if (!mounted) return;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = Kado.de(context);
     return Lecture('/me/cards', montrer: (context, cartes, _) {
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _verifierNouvelles(List.from(cartes)); });
       final cadeaux = cadeauxDe(cartes);
       final prenom = session.moi?['firstName'] ?? '';
       return [
@@ -87,6 +146,7 @@ class _Cartes extends StatelessWidget {
           Carte(commerce: c['merchant'], programme: (c['programs'] as List).firstOrNull, toucher: () => ouvrirPage(context, _Detail(c['merchant']))),
         if (cartes.isEmpty) const _Vide('Votre première carte arrive au premier scan', 'Après un achat, scannez le code affiché par le commerçant. Vous pouvez aussi choisir une boutique dans « Découvrir ».'),
       ];
+
     });
   }
 }
@@ -149,15 +209,22 @@ class _ScanState extends State<_Scan> {
   Future<void> _lu(String jeton) async {
     final session = context.getInheritedWidgetOfExactType<Kado>()!.notifier!;
     setState(() { _bilan = const Center(child: CircularProgressIndicator()); _attente = true; });
+    Map<String, dynamic>? gain;
     Widget bilan;
     try {
-      bilan = Gain(await session.horsLigne.reclamer(session.compte, jeton));
+      gain = Map<String, dynamic>.from(await session.horsLigne.reclamer(session.compte, jeton));
+      bilan = Gain(gain);
     } on ErreurKado catch (e) {
       bilan = e.aRetenter
           ? const _Vide('Ticket bien gardé', 'Kado est injoignable pour le moment. Votre ticket sera ajouté tout seul au retour du réseau. S’il a été affiché par une caisse sans réseau, vous avez 3 jours. Sinon, 10 minutes.')
           : _Vide('Ticket non ajouté', e.message);
     }
-    if (mounted) setState(() { _bilan = bilan; _attente = false; });
+    if (!mounted) return;
+    setState(() { _bilan = bilan; _attente = false; });
+    if (gain != null && gain['newCard'] == true) {
+      final commerce = Map<String, dynamic>.from(gain['merchant'] as Map);
+      await demanderPartageInitial(context, merchantId: commerce['id'].toString(), nomCommerce: commerce['name']?.toString() ?? '');
+    }
   }
 
   @override
@@ -412,8 +479,11 @@ class _DecouvrirState extends State<_Decouvrir> {
                 _ajoutees.contains(b['id'])
                     ? const Row(spacing: 8, children: [Icon(Icons.check_circle, color: Couleurs.vertActif), Flexible(child: Text('Dans mes cartes'))])
                     : Bouton('Ajouter la carte', genre: Genre.second, action: () async {
-                        await api.appeler('POST', '/me/cards', {'merchantId': b['id']});
+                        final r = await api.appeler('POST', '/me/cards', {'merchantId': b['id']});
                         if (mounted) setState(() => _ajoutees.add(b['id']));
+                        if (r is Map && r['newCard'] == true && context.mounted) {
+                          await demanderPartageInitial(context, merchantId: b['id'].toString(), nomCommerce: b['name']?.toString() ?? '');
+                        }
                       }),
               ]),
           ];

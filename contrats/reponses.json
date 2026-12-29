@@ -9,6 +9,7 @@
   "client POST /scan": {
     "transactionId": "c6d935dd-b15b-47e6-b40a-09dfb8e2c1c3",
     "replayed": false,
+    "newCard": false,
     "amount": 5000,
     "occurredAt": "2026-12-19T23:38:47.927171Z",
     "merchant": {
