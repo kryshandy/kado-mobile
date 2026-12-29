@@ -236,7 +236,7 @@ class _ScanState extends State<_Scan> {
         ] else ...[
           Scanner(types: 'TO', consigne: 'Visez le code affiché par le commerçant après votre achat.', lu: _lu),
           const SizedBox(height: 14),
-          Bouton('Montrer mon code à la place', genre: Genre.second, icone: Icons.qr_code_2, action: () => ouvrirPage(context, const MonCode())),
+          Bouton('Le scan ne marche pas ?', genre: Genre.second, icone: Icons.qr_code_2, action: () => ouvrirPage(context, const MonCode())),
         ],
       ]);
 }
