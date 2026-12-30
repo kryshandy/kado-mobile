@@ -131,10 +131,12 @@ class Systeme {
   }
 
   Future<Point> position() async {
-    await _autoriserSurPlace();
     try {
+      await _autoriserSurPlace();
       final p = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 20)));
       return (latitude: p.latitude, longitude: p.longitude);
+    } on ErreurKado {
+      rethrow;
     } on Exception {
       throw const ErreurKado('POSITION', 'Position introuvable. Réessayez dehors.');
     }
@@ -187,12 +189,21 @@ class Systeme {
     await NativeGeofenceManager.instance.removeAllGeofences();
   }
 
+  /// Android lève une erreur quand aucune application ne convient, iOS répond faux.
+  Future<bool> _versDehors(Uri adresse) async {
+    try {
+      return await launchUrl(adresse, mode: LaunchMode.externalApplication);
+    } on PlatformException {
+      return false;
+    }
+  }
+
   Future<void> appeler(String numero) async {
-    if (!await launchUrl(Uri(scheme: 'tel', path: numero))) throw const ErreurKado('POSITION', 'Ce téléphone ne peut pas appeler.');
+    if (!await _versDehors(Uri(scheme: 'tel', path: numero))) throw const ErreurKado('POSITION', 'Ce téléphone ne peut pas appeler.');
   }
 
   Future<void> itineraire(num latitude, num longitude) async {
     final adresse = Platform.isIOS ? 'https://maps.apple.com/?daddr=$latitude,$longitude' : 'https://www.google.com/maps/dir/?api=1&destination=$latitude,$longitude';
-    if (!await launchUrl(Uri.parse(adresse), mode: LaunchMode.externalApplication)) throw const ErreurKado('POSITION', 'Aucune application de carte sur ce téléphone.');
+    if (!await _versDehors(Uri.parse(adresse))) throw const ErreurKado('POSITION', 'Aucune application de carte sur ce téléphone.');
   }
 }

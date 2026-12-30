@@ -9,7 +9,8 @@ import 'marque.dart';
 import 'papier.dart';
 
 const pose = Cubic(.2, .8, .2, 1), ressort = Cubic(.34, 1.56, .64, 1), souple = Cubic(.4, 0, .2, 1);
-bool calme(BuildContext context) => MediaQuery.disableAnimationsOf(context);
+/// Android coupe les animations, iOS demande de les réduire : deux réglages différents.
+bool calme(BuildContext context) => MediaQuery.disableAnimationsOf(context) || View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
 Duration duree(BuildContext context, int ms) => calme(context) ? Duration.zero : Duration(milliseconds: ms);
 
 /// Une carte qui monte se poser sur la pile, l'une après l'autre. Une seule fois par ouverture.

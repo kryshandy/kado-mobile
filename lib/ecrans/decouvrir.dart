@@ -30,7 +30,7 @@ const iconesSecteurs = {
 
 String _cadeau(Map b) => switch ((b['gifts'] as List? ?? const []).firstOrNull ?? (b['offers'] as List).firstOrNull) { final String c => souder(phrase(c)), _ => 'Cadeau bientôt annoncé' };
 String _lieu(Map b, ({Map magasin, double? metres})? proche) => [
-      phrase(b['sector']),
+      b['sector'] == 'autre' ? 'Commerce' : phrase(b['sector']),
       for (final s in [?proche?.magasin ?? (b['stores'] as List).firstOrNull]) if ((s['address'] ?? '') != '') s['address'],
       if (proche?.metres != null) 'à ${ecrireDistance(proche!.metres!)}',
     ].join(', ');
@@ -47,6 +47,7 @@ class _DecouvrirState extends State<Decouvrir> {
   String? _secteur;
   Point? _ici;
   final _ajoutees = <String>{};
+  final _ajouts = ValueNotifier(0);
 
   @override
   void initState() {
@@ -79,7 +80,7 @@ class _DecouvrirState extends State<Decouvrir> {
     }
   }
 
-  void _ouvrir(Map b) => ouvrirPage(context, Boutique(b, ici: _ici, ajoutee: _ajoutees.contains(b['id']), surAjout: () { if (mounted) setState(() => _ajoutees.add(b['id'])); }));
+  void _ouvrir(Map b) => ouvrirPage(context, Boutique(b, ici: _ici, ajoutee: _ajoutees.contains(b['id']), surAjout: () { if (!mounted) return; setState(() => _ajoutees.add(b['id'])); _ajouts.value++; }));
 
   @override
   Widget build(BuildContext context) {
@@ -106,7 +107,7 @@ class _DecouvrirState extends State<Decouvrir> {
             if (secteurs.length > 1)
               SingleChildScrollView(scrollDirection: Axis.horizontal, clipBehavior: Clip.none, child: Row(spacing: 8, children: [
                 _Filtre('Tous', null, _secteur == null, () => setState(() => _secteur = null)),
-                for (final s in secteurs) _Filtre(phrase(s), iconesSecteurs[s], _secteur == s, () => setState(() => _secteur = _secteur == s ? null : s)),
+                for (final s in secteurs) _Filtre(s == 'autre' ? 'Autres' : phrase(s), iconesSecteurs[s], _secteur == s, () => setState(() => _secteur = _secteur == s ? null : s)),
               ])),
             if (trouvees.isEmpty)
               Panneau(enfants: [
@@ -118,7 +119,7 @@ class _DecouvrirState extends State<Decouvrir> {
               Plan(
                 visibles, ici: _ici, ajoutees: _ajoutees, ouvrir: _ouvrir, resume: _cadeau,
                 localiser: localisable ? _localiser : null,
-                agrandir: () => ouvrirPage(context, _GrandPlan(visibles, ici: _ici, ajoutees: _ajoutees, ouvrir: _ouvrir)),
+                agrandir: () => ouvrirPage(context, _GrandPlan(visibles, ici: _ici, ajoutees: _ajoutees, ajouts: _ajouts, ouvrir: _ouvrir)),
               ),
               if (_ici == null && localisable) const Text('Votre position reste sur votre téléphone.', style: TextStyle(color: Couleurs.gris, fontSize: 13)),
               // Tout l'annuaire, et d'abord ce que le client n'a pas encore.
@@ -182,7 +183,7 @@ class _Ligne extends StatelessWidget {
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [
           Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [Expanded(child: Text(b['name'], style: titre(15, poids: FontWeight.w700))), if (ajoutee && !etroit) dedans]),
           Text(lieu, style: const TextStyle(color: Couleurs.gris, fontSize: 13)),
-          Text(_cadeau(b), style: TextStyle(color: Palette.de(b).base, fontSize: 13, fontWeight: FontWeight.w600)),
+          Text(_cadeau(b), style: TextStyle(color: Palette.de(b).fonce, fontSize: 13, fontWeight: FontWeight.w600)),
           if (ajoutee && etroit) dedans,
         ])),
       ])),
@@ -191,15 +192,16 @@ class _Ligne extends StatelessWidget {
 }
 
 class _GrandPlan extends StatelessWidget {
-  const _GrandPlan(this.boutiques, {required this.ici, required this.ajoutees, required this.ouvrir});
+  const _GrandPlan(this.boutiques, {required this.ici, required this.ajoutees, required this.ajouts, required this.ouvrir});
   final List<Map> boutiques;
   final Point? ici;
   final Set<String> ajoutees;
+  final Listenable ajouts; // une carte ajoutée depuis ce plan y est aussitôt cochée
   final void Function(Map) ouvrir;
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Titre('Le plan')),
-        body: Plan(boutiques, ici: ici, ajoutees: ajoutees, ouvrir: ouvrir, resume: _cadeau, plein: true),
+        body: ListenableBuilder(listenable: ajouts, builder: (_, _) => Plan(boutiques, ici: ici, ajoutees: ajoutees, ouvrir: ouvrir, resume: _cadeau, plein: true)),
       );
 }
 
@@ -233,7 +235,7 @@ class _BoutiqueState extends State<Boutique> {
     await Feuille.montrer<void>(context, (context) => Feuille(enfants: [
           Text('Votre carte est prête', style: Theme.of(context).textTheme.titleLarge),
           Montee(rang: 0, child: Carte(commerce: b, annonce: _cadeau(b))),
-          const Text('Elle se remplira à votre prochain achat.', style: TextStyle(color: Couleurs.gris)),
+          Text((b['offers'] as List).isEmpty ? 'La boutique n’a pas encore publié sa règle.' : 'Après un achat, scannez le code du commerçant : Kado vérifie s’il compte.', style: const TextStyle(color: Couleurs.gris)),
           FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Continuer')),
         ]));
     if (r is Map && r['newCard'] == true && mounted) await demanderPartageInitial(context, b);
@@ -253,7 +255,7 @@ class _BoutiqueState extends State<Boutique> {
     final haut = MediaQuery.paddingOf(context).top, bande = MediaQuery.sizeOf(context).height < 500 ? 72.0 : 180.0;
     final offres = b['offers'] as List, magasins = b['stores'] as List;
     return AnnotatedRegion(
-      value: SystemUiOverlayStyle.dark,
+      value: SystemUiOverlayStyle.light,
       child: Scaffold(
         body: Stack(children: [
           ListView(padding: EdgeInsets.zero, children: [

@@ -4,6 +4,7 @@ library;
 
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../coeur/rappels.dart' show distance, ecrireDistance;
@@ -150,22 +151,31 @@ class _PlanState extends State<Plan> {
         _rond(Icons.center_focus_strong_outlined, 'Tout voir', () => _voir(Vue.cadrer([for (final r in reperes) r.m], widget.ici, t))),
       ])),
       if (widget.localiser != null && _choisie == null)
-        Positioned(right: 10, bottom: 10, child: Material(
+        Positioned(right: 10, bottom: 10, child: Semantics(button: true, label: _cherche ? 'Recherche de votre position' : 'Autour de moi', excludeSemantics: true, onTap: _cherche ? null : _chercher, child: Material(
           color: Couleurs.vert, shape: const StadiumBorder(), clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: _cherche ? null : () async { setState(() => _cherche = true); await widget.localiser!(); if (mounted) setState(() => _cherche = false); },
+            onTap: _cherche ? null : _chercher,
             child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11), child: Row(mainAxisSize: MainAxisSize.min, spacing: 8, children: [
               _cherche ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.my_location, size: 20, color: Colors.white),
               if (widget.ici == null) const Text('Autour de moi', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13)),
             ])),
           ),
-        )),
+        ))),
       Positioned(left: 8, right: 8, bottom: 8 + (widget.plein ? MediaQuery.paddingOf(context).bottom : 0), child: AnimatedSwitcher(
         duration: duree(context, 240), switchInCurve: pose,
         transitionBuilder: (enfant, a) => SlideTransition(position: Tween(begin: const Offset(0, .4), end: Offset.zero).animate(a), child: FadeTransition(opacity: a, child: enfant)),
         child: _choisie == null ? const SizedBox.shrink() : _fiche(_choisie!),
       )),
     ]);
+  }
+
+  Future<void> _chercher() async {
+    setState(() => _cherche = true);
+    try {
+      await widget.localiser!();
+    } finally {
+      if (mounted) setState(() => _cherche = false);
+    }
   }
 
   Widget _rond(IconData icone, String nom, VoidCallback action) => IconButton.filled(
@@ -180,7 +190,7 @@ class _PlanState extends State<Plan> {
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Text(b['name'], style: titre(15, poids: FontWeight.w700)),
           if (metres != null) Text('À ${ecrireDistance(metres)}', style: const TextStyle(color: Couleurs.gris, fontSize: 13)),
-          if (place(context) >= 300) Text(widget.resume(b), style: TextStyle(color: Palette.de(b).base, fontSize: 13, fontWeight: FontWeight.w600)),
+          if (place(context) >= 300) Text(widget.resume(b), style: TextStyle(color: Palette.de(b).fonce, fontSize: 13, fontWeight: FontWeight.w600)),
         ])),
         const Icon(Icons.chevron_right),
       ]))),
@@ -211,8 +221,10 @@ class _Fond extends CustomPainter {
   final double onde;
   final List<({Offset ou, String nom})> lieux;
 
-  TextPainter _mot(String t, Color c, {FontWeight poids = FontWeight.w500}) =>
-      TextPainter(text: TextSpan(text: t, style: TextStyle(fontFamily: 'Poppins', fontSize: 12, fontWeight: poids, color: c)), textDirection: TextDirection.ltr)..layout();
+  // Les mêmes mots reviennent à chaque image pendant qu'on déplace le plan.
+  static final _mots = <(String, Color), TextPainter>{};
+  TextPainter _mot(String t, Color c) => _mots[(t, c)] ??=
+      TextPainter(text: TextSpan(text: t, style: TextStyle(fontFamily: 'Poppins', fontSize: 12, fontWeight: FontWeight.w500, color: c)), textDirection: TextDirection.ltr)..layout();
 
   @override
   void paint(Canvas c, Size t) {
@@ -225,9 +237,11 @@ class _Fond extends CustomPainter {
       final trait = Paint()..color = Couleurs.vertActif.withValues(alpha: .55 * onde)..style = PaintingStyle.stroke..strokeWidth = 1.2;
       for (final a in anneaux) {
         final n = (a.r * 2 * pi / 8).round();
+        final cercle = Rect.fromCircle(center: ici!, radius: a.r * onde), pointille = Path();
         for (var i = 0; i < n; i++) {
-          c.drawArc(Rect.fromCircle(center: ici!, radius: a.r * onde), i * 2 * pi / n, pi / n * .8, false, trait);
+          pointille.addArc(cercle, i * 2 * pi / n, pi / n * .8);
         }
+        c.drawPath(pointille, trait);
         final mot = _mot(a.m < 1000 ? '${a.m} m' : '${a.m ~/ 1000} km', Couleurs.vert);
         // Sur l'anneau, là où aucun repère ne gêne.
         for (final angle in const [-pi / 4, -3 * pi / 4, pi / 4, 3 * pi / 4, -pi / 2]) {
@@ -255,5 +269,5 @@ class _Fond extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Fond a) => true;
+  bool shouldRepaint(_Fond a) => a.ici != ici || a.onde != onde || a.vue.echelle != vue.echelle || !listEquals(a.lieux, lieux);
 }

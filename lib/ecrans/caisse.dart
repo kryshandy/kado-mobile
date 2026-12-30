@@ -109,7 +109,7 @@ class _CaisseState extends State<Caisse> {
   Future<String?> _scanner(String titre, String type, String consigne) => Navigator.of(context).push(MaterialPageRoute<String>(
         builder: (context) => Scaffold(
           appBar: AppBar(title: Titre(titre)),
-          body: ListView(padding: marges(context), children: [Scanner(types: type, consigne: consigne, lu: (j) => Navigator.pop(context, j))]),
+          body: ListView(padding: marges(context), children: [Scanner(types: type, consigne: consigne, lu: (j) { if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.pop(context, j); })]),
         ),
       ));
 
@@ -137,7 +137,7 @@ class _CaisseState extends State<Caisse> {
     final (titreBilan, detail) = switch (v['etat']) {
       'REFUSEE' => ('Points non ajoutés', v['resultat']['message'] as String),
       'ENVOYEE' => (gain == null ? 'Achat enregistré, sans point' : bilanGain(gain, v['resultat']['client']), 'Achat de ${fcfa(_montant)}'),
-      _ => ('Vente gardée', 'Le client recevra ses points au retour du réseau.'),
+      _ => ('Vente gardée', 'Kado la vérifiera au retour du réseau. Les points ne sont pas encore comptés.'),
     };
     if (mounted) await _page('Caisse', [_Bilan(titreBilan, detail, reussi: v['etat'] == 'ENVOYEE')]);
     _fini();
@@ -294,22 +294,29 @@ class _EcranTicket extends StatefulWidget {
 class _EcranTicketState extends State<_EcranTicket> {
   Timer? _minuterie;
   Map? _recu; // le bilan du serveur, dès que le client a scanné
-  bool _chargement = false;
+  bool _chargement = false, _expire = false;
+  Timer? _limite;
 
   @override
   void initState() {
     super.initState();
+    // Compté ici : l'horloge de la caisse peut être fausse.
+    _limite = Timer(const Duration(minutes: 10), () {
+      _minuterie?.cancel();
+      if (_recu == null) setState(() => _expire = true);
+    });
     _minuterie = Timer.periodic(const Duration(seconds: 3), (_) => _verifier());
   }
 
   @override
   void dispose() {
+    _limite?.cancel();
     _minuterie?.cancel();
     super.dispose();
   }
 
   Future<void> _verifier() async {
-    if (_recu != null || _chargement) return;
+    if (_recu != null || _chargement || !auPremierPlan) return;
     _chargement = true;
     try {
       final r = await context.getInheritedWidgetOfExactType<Kado>()!.notifier!.api.appeler('GET', '/cashier/tickets/${widget.ticketId}');
@@ -333,7 +340,8 @@ class _EcranTicketState extends State<_EcranTicket> {
       if (e.horsReseau) throw const ErreurKado('HORS_RESEAU', 'Pas de réseau. Le code s’arrête seul au bout de 10 minutes.');
       rethrow;
     }
-    if (mounted) {
+    // « Client suivant » a pu fermer la page pendant la demande.
+    if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
       annoncer(context, 'Code annulé. Il ne donne plus rien.');
       Navigator.pop(context);
     }
@@ -343,11 +351,13 @@ class _EcranTicketState extends State<_EcranTicket> {
   Widget build(BuildContext context) {
     final recu = _recu, gain = (recu?['programs'] as List?)?.where((p) => p['gained'] > 0).firstOrNull;
     return Scaffold(
-      appBar: AppBar(title: Titre(recu == null ? 'Faites scanner ce code' : 'Achat compté')),
+      appBar: AppBar(title: Titre(recu != null ? 'Achat compté' : _expire ? 'Code expiré' : 'Faites scanner ce code')),
       body: ListView(padding: marges(context, cote: 20, haut: 20), children: [
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 18, children: [
           if (recu != null)
             _Bilan(gain == null ? 'Achat enregistré, sans point' : bilanGain(gain, recu['client'] ?? 'le client'), 'Achat de ${fcfa(widget.montant)}')
+          else if (_expire)
+            const _Bilan('Ce code a expiré', 'Il ne donne plus rien. Tapez de nouveau le montant pour en afficher un autre.', reussi: false)
           else ...[
             FittedBox(fit: BoxFit.scaleDown, child: Text(fcfa(widget.montant), style: titre(34))),
             Qr(widget.qr, sens: 'Code du ticket à scanner par le client'),
@@ -355,7 +365,7 @@ class _EcranTicketState extends State<_EcranTicket> {
             const Text('En attente du scan du client…', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w500)),
           ],
           Bouton('Client suivant', action: () => Navigator.pop(context)),
-          if (recu == null) Bouton('Annuler ce code', genre: Genre.danger, action: _annuler),
+          if (recu == null && !_expire) Bouton('Annuler ce code', genre: Genre.danger, action: _annuler),
         ]),
       ]),
     );
@@ -401,7 +411,7 @@ class _Remise extends StatefulWidget {
 class _RemiseState extends State<_Remise> {
   late final _achat = TextEditingController(text: widget.montant == 0 ? '' : '${widget.montant}');
   Timer? _minuterie;
-  bool _remis = false, _chargement = false;
+  bool _remis = false, _chargement = false, _libre = false;
 
   @override
   void initState() {
@@ -424,11 +434,14 @@ class _RemiseState extends State<_Remise> {
   }
 
   Future<void> _suivre() async {
-    if (_remis || _chargement) return;
+    if (_remis || _chargement || !auPremierPlan) return;
     _chargement = true;
     try {
       final r = await context.getInheritedWidgetOfExactType<Kado>()!.notifier!.api.appeler('GET', '/cashier/rewards/${widget.id}');
-      if (r is Map && r['status'] == 'USED') _fin();
+      if (r is! Map || r['status'] == 'RESERVED') return;
+      if (r['status'] == 'USED') return _fin();
+      _minuterie?.cancel();
+      if (mounted) setState(() => _libre = true);
     } on ErreurKado catch (_) {
       // Le bouton reste là : la caisse peut confirmer elle-même.
     } finally {
@@ -454,6 +467,9 @@ class _RemiseState extends State<_Remise> {
           if (_remis) ...[
             _Bilan(phrase(c['label']), 'Ce cadeau est utilisé. Il ne peut plus servir.'),
             Bouton('Client suivant', action: () => Navigator.pop(context)),
+          ] else if (_libre) ...[
+            const _Bilan('Cadeau plus réservé', 'Les 10 minutes sont passées. Scannez de nouveau le code du client.', reussi: false),
+            Bouton('Revenir à la caisse', action: () => Navigator.pop(context)),
           ] else ...[
             const Center(child: Noeud(Couleurs.surOrange, taille: 120)),
             Text(souder(phrase(c['label'])), textAlign: TextAlign.center, style: titre(28)),

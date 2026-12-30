@@ -32,6 +32,7 @@ class _ClientState extends State<Client> {
     const titres = ['Mes cartes', 'Découvrir', 'Scanner un ticket', 'Mes cadeaux', 'Mon profil'];
     final couche = MediaQuery.sizeOf(context).height < 500; // téléphone couché : les onglets laissent la hauteur au contenu
     return Scaffold(
+      extendBody: true, // le bouton du scan dépasse de la barre : le contenu passe derrière
       appBar: AppBar(
         title: _onglet == 0 ? const FittedBox(fit: BoxFit.scaleDown, child: Logo(taille: 30)) : Titre(titres[_onglet]),
         actions: [
@@ -59,13 +60,16 @@ class Onglets extends StatelessWidget {
   ];
 
   @override
-  Widget build(BuildContext context) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1, child: Material(
-        color: Colors.white,
-        child: DecoratedBox(
-          decoration: const BoxDecoration(border: Border(top: BorderSide(color: Couleurs.trait))),
-          child: SafeArea(top: false, child: SizedBox(height: couche ? 52 : 68, child: Row(children: [
+  Widget build(BuildContext context) {
+    // La barre contient toute la hauteur du bouton du scan. Dessiné hors d'elle, son tiers haut ne répondrait pas au doigt.
+    final depasse = couche ? 0.0 : 20.0;
+    return MediaQuery.withClampedTextScaling(maxScaleFactor: 1, child: Material(
+        type: MaterialType.transparency,
+        child: Stack(children: [
+          Positioned.fill(top: depasse, child: const DecoratedBox(decoration: BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: Couleurs.trait))))),
+          SafeArea(top: false, child: SizedBox(height: (couche ? 52 : 68) + depasse, child: Row(children: [
             for (final (i, (icone, nom)) in _liste.indexed)
-              Expanded(child: Semantics(
+              Expanded(child: Padding(padding: EdgeInsets.only(top: i == 2 ? 0 : depasse), child: Semantics(
                 selected: i == actif, button: true, label: couche ? nom : null,
                 child: InkResponse(
                   onTap: () { if (i != actif) HapticFeedback.selectionClick(); choisir(i); },
@@ -74,7 +78,7 @@ class Onglets extends StatelessWidget {
                       duration: duree(context, 220), curve: pose, height: 4, width: i == actif ? 26 : 0,
                       decoration: const BoxDecoration(color: Couleurs.orange, borderRadius: BorderRadius.vertical(bottom: Radius.circular(4))),
                     )),
-                    if (i == 2 && !couche) Positioned(top: -20, child: Container(
+                    if (i == 2 && !couche) Positioned(top: 0, child: Container(
                       width: 60, height: 60, decoration: BoxDecoration(color: Couleurs.orange, borderRadius: BorderRadius.circular(18), border: Border.all(color: Colors.white, width: 3)),
                       child: Icon(icone, color: Couleurs.surOrange, size: 28),
                     ))
@@ -84,10 +88,11 @@ class Onglets extends StatelessWidget {
                       color: i == 2 ? Couleurs.encre : i == actif ? Couleurs.vert : Couleurs.gris))),
                   ]),
                 ),
-              )),
+              ))),
           ]))),
-        ),
+        ]),
       ));
+  }
 }
 
 /// Page ouverte par une notification : une carte, sinon les cadeaux.
@@ -351,11 +356,12 @@ class _GainState extends State<Gain> {
   @override
   Widget build(BuildContext context) {
     final gain = widget.gain, commerce = gain['merchant'] as Map, gagnes = gain['unlocked'] as List;
-    final p = (gain['programs'] as List).where((p) => p['gained'] > 0).firstOrNull;
+    final programmes = gain['programs'] as List;
+    final p = programmes.where((p) => p['completed'] != null).firstOrNull ?? programmes.where((p) => p['gained'] > 0).firstOrNull;
     final num gagne = p?['gained'] ?? 0, apres = p?['after'] ?? 0;
     // Carte complétée puis repartie de zéro : on montre d'abord le paquet plein.
-    final complet = gagnes.isNotEmpty && apres == 0 && p?['next'] != null;
-    final num montre = complet ? p!['next'] : apres;
+    final complet = p?['completed'] != null;
+    final num montre = complet ? p!['completed'] : apres;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 14, children: [
       Semantics(liveRegion: true, child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
         _titre(p?['unit'], gagne),
@@ -365,7 +371,8 @@ class _GainState extends State<Gain> {
       if (p != null)
         Montee(rang: 0, child: Carte(
           commerce: commerce, pret: complet, depuis: max(0, montre - gagne),
-          programme: {...p, 'value': montre, 'next': p['next'] ?? max(1, montre)}, cadeau: complet ? gagnes.first : null,
+          programme: {...p, 'value': montre, 'next': complet ? montre : p['next'] ?? max(1, montre), if (complet) 'nextReward': '${gagnes.length} cadeaux gagnés'},
+          cadeau: complet && gagnes.length == 1 ? gagnes.first : null,
         )),
       for (final c in gagnes)
         Bouton(gagnes.length > 1 ? 'Ouvrir : ${c['label']}' : 'Ouvrir mon cadeau', genre: Genre.accent, icone: Icons.card_giftcard, action: () => ouvrirPage(context, CadeauOuvert(commerce, c))),
@@ -380,7 +387,7 @@ class CadeauOuvert extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = Palette.de(commerce);
-    return Scaffold(
+    return AnnotatedRegion(value: SystemUiOverlayStyle.light, child: Scaffold(
       backgroundColor: palette.fonce,
       body: Deballage(commerce: commerce, contenu: Center(child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(24, 24 + MediaQuery.paddingOf(context).top, 24, 24 + MediaQuery.paddingOf(context).bottom),
@@ -393,7 +400,7 @@ class CadeauOuvert extends StatelessWidget {
           TextButton(style: TextButton.styleFrom(foregroundColor: Colors.white, minimumSize: const Size(64, 52)), onPressed: () => Navigator.pop(context), child: const Text('Le garder pour plus tard')),
         ])),
       ))),
-    );
+    ));
   }
 }
 
@@ -479,11 +486,13 @@ class Cadeau extends StatefulWidget {
 
 class _CadeauState extends State<Cadeau> {
   Map? _code;
-  bool _recu = false;
+  late DateTime _fin;
+  bool _recu = false, _scanne = false;
 
   Future<void> _montrer() async {
     final code = await context.getInheritedWidgetOfExactType<Kado>()!.notifier!.api.appeler('POST', '/me/rewards/${widget.id}/show');
-    if (mounted) setState(() => _code = code);
+    // Compté depuis la réception : l'horloge du téléphone peut avancer ou retarder.
+    if (mounted) setState(() { _code = code; _fin = DateTime.now().add(const Duration(minutes: 10)); });
   }
 
   Widget _fete(BuildContext context) => Semantics(
@@ -508,11 +517,19 @@ class _CadeauState extends State<Cadeau> {
       body: _recu
           ? Center(child: SingleChildScrollView(child: _fete(context)))
           // On guette le scan de la caisse.
-          : Lecture('/me/cards', toutes: const Duration(seconds: 3), montrer: (context, cartes, _) {
+          : Lecture('/me/cards', toutes: _code == null ? null : const Duration(seconds: 3), montrer: (context, cartes, _) {
               final c = cadeauxDe(cartes).where((c) => c['id'] == widget.id).firstOrNull;
-              if (c == null && _code != null) return [const SizedBox(height: 60), _fete(context)]; // la caisse vient de confirmer la remise
+              if (c == null && _scanne) {
+                // La caisse avait scanné, puis le cadeau est parti : elle vient de confirmer la remise.
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (!mounted || _recu) return;
+                  setState(() => _recu = true);
+                  session.aRelire.value++;
+                });
+                return [const SizedBox(height: 60), _fete(context)];
+              }
               if (c == null) return const [Vide('Ce cadeau n’est plus disponible', 'Il a été utilisé, ou sa date est passée.')];
-              final reserve = c['status'] == 'RESERVED';
+              final reserve = _scanne = c['status'] == 'RESERVED';
               return [
                 if (_code == null || reserve)
                   ClipRRect(borderRadius: BorderRadius.circular(20), child: SizedBox(height: 132, child: Stack(alignment: Alignment.center, children: [
@@ -534,7 +551,7 @@ class _CadeauState extends State<Cadeau> {
                     }),
                   ])
                 else if (_code != null)
-                  CodeMinute(contenu: _code!['token'], fin: DateTime.parse(_code!['expiresAt']), renouveler: _montrer)
+                  CodeMinute(contenu: _code!['token'], fin: _fin, renouveler: _montrer)
                 else ...[
                   Bouton('Utiliser maintenant', action: _montrer),
                   const Text('Le réseau est nécessaire, pour que ce cadeau ne serve qu’une fois.', style: TextStyle(color: Couleurs.gris, fontSize: 13)),

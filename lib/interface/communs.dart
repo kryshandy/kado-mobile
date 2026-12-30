@@ -182,6 +182,9 @@ class Qr extends StatelessWidget {
   }
 }
 
+/// Écran éteint ou application derrière une autre : rien ne sert d'interroger le serveur.
+bool get auPremierPlan => (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) == AppLifecycleState.resumed;
+
 /// Charge une adresse, garde la dernière copie pour le hors-ligne, et se tire vers le bas pour actualiser.
 class Lecture extends StatefulWidget {
   const Lecture(this.chemin, {super.key, required this.montrer, this.toutes, this.entete, this.pied, this.depart});
@@ -199,7 +202,8 @@ class _LectureState extends State<Lecture> {
   late dynamic _donnees = widget.depart;
   DateTime? _date;
   String? _erreur;
-  late final Timer _minuterie;
+  late Timer _minuterie;
+  bool _enCours = false, _encore = false;
   late final ValueNotifier<int> _aRelire = context.getInheritedWidgetOfExactType<Kado>()!.notifier!.aRelire;
 
   @override
@@ -207,8 +211,21 @@ class _LectureState extends State<Lecture> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _charger());
     _aRelire.addListener(_charger);
+    _surveiller();
+  }
+
+  @override
+  void didUpdateWidget(Lecture ancien) {
+    super.didUpdateWidget(ancien);
+    if (ancien.toutes == widget.toutes) return;
+    _minuterie.cancel();
+    _surveiller();
+  }
+
+  void _surveiller() {
     // Sinon, on n'insiste que si l'écran montre une vieille copie ou une erreur : le bandeau disparaît avec le retour du réseau.
     _minuterie = Timer.periodic(widget.toutes ?? const Duration(seconds: 15), (_) {
+      if (!auPremierPlan) return;
       if (widget.toutes != null || _date != null || _erreur != null) _charger();
     });
   }
@@ -222,12 +239,21 @@ class _LectureState extends State<Lecture> {
 
   Future<void> _charger() async {
     if (!mounted) return;
+    // Une seule lecture à la fois : sur un réseau lent, une vieille réponse ne doit pas remplacer une plus récente.
+    if (_enCours) { _encore = true; return; }
+    _enCours = true;
     final session = context.getInheritedWidgetOfExactType<Kado>()!.notifier!;
     try {
       final r = await session.api.lireAvecCopie(widget.chemin);
       if (mounted) setState(() { _donnees = r.donnees; _date = r.date; _erreur = null; });
     } on ErreurKado catch (e) {
       if (mounted) setState(() => _erreur = e.message);
+    } finally {
+      _enCours = false;
+    }
+    if (_encore) {
+      _encore = false;
+      await _charger();
     }
   }
 
