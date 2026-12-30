@@ -99,5 +99,11 @@ jobs:
         run: |
           version=$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' pubspec.yaml)-$((100 + GITHUB_RUN_NUMBER))
           cat demo/NOTES-VERSION.md "$RUNNER_TEMP/avertissement.md" > "$RUNNER_TEMP/notes.md"
-          gh release create "v$version" ../apk/Kado.apk ../apk/Kado-Demo.apk \
-            --target "$GITHUB_SHA" --title "Kado $version" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          # GitHub répond parfois une erreur passagère : on efface l'essai incomplet et on recommence.
+          for essai in 1 2 3 4; do
+            gh release create "v$version" ../apk/Kado.apk ../apk/Kado-Demo.apk \
+              --target "$GITHUB_SHA" --title "Kado $version" --notes-file "$RUNNER_TEMP/notes.md" --latest && exit 0
+            gh release delete "v$version" --yes --cleanup-tag || true
+            sleep $((essai * 30))
+          done
+          exit 1

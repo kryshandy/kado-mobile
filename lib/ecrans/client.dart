@@ -26,6 +26,7 @@ class Client extends StatefulWidget {
 
 class _ClientState extends State<Client> {
   int _onglet = 0;
+  int _scans = 0; // toucher « Scanner » devant un résultat relance la caméra
 
   @override
   Widget build(BuildContext context) {
@@ -42,9 +43,9 @@ class _ClientState extends State<Client> {
       ),
       body: AnimatedSwitcher(
         duration: duree(context, 200), switchInCurve: Curves.easeOut,
-        child: KeyedSubtree(key: ValueKey(_onglet), child: switch (_onglet) { 0 => const _Cartes(), 1 => const Decouvrir(), 2 => const _Scan(), 3 => const _Cadeaux(), _ => const Profil() }),
+        child: KeyedSubtree(key: ValueKey(_onglet), child: switch (_onglet) { 0 => const _Cartes(), 1 => const Decouvrir(), 2 => _Scan(_scans), 3 => const _Cadeaux(), _ => const Profil() }),
       ),
-      bottomNavigationBar: Onglets(actif: _onglet, couche: couche, choisir: (i) => setState(() => _onglet = i)),
+      bottomNavigationBar: Onglets(actif: _onglet, couche: couche, choisir: (i) => setState(() { if (i == 2 && _onglet == 2) _scans++; _onglet = i; })),
     );
   }
 }
@@ -269,7 +270,8 @@ class _Achats extends StatelessWidget {
 }
 
 class _Scan extends StatefulWidget {
-  const _Scan();
+  const _Scan(this.demande);
+  final int demande;
   @override
   State<_Scan> createState() => _ScanState();
 }
@@ -277,6 +279,12 @@ class _Scan extends StatefulWidget {
 class _ScanState extends State<_Scan> {
   Widget? _bilan;
   bool _attente = false;
+
+  @override
+  void didUpdateWidget(_Scan avant) {
+    super.didUpdateWidget(avant);
+    if (avant.demande != widget.demande && !_attente) _bilan = null;
+  }
 
   Future<void> _lu(String jeton) async {
     final session = context.getInheritedWidgetOfExactType<Kado>()!.notifier!;
