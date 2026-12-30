@@ -187,6 +187,10 @@ class Systeme {
     await NativeGeofenceManager.instance.removeAllGeofences();
   }
 
+  Future<void> appeler(String numero) async {
+    if (!await launchUrl(Uri(scheme: 'tel', path: numero))) throw const ErreurKado('POSITION', 'Ce téléphone ne peut pas appeler.');
+  }
+
   Future<void> itineraire(num latitude, num longitude) async {
     final adresse = Platform.isIOS ? 'https://maps.apple.com/?daddr=$latitude,$longitude' : 'https://www.google.com/maps/dir/?api=1&destination=$latitude,$longitude';
     if (!await launchUrl(Uri.parse(adresse), mode: LaunchMode.externalApplication)) throw const ErreurKado('POSITION', 'Aucune application de carte sur ce téléphone.');

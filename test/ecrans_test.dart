@@ -72,7 +72,7 @@ void main() {
 
   testWidgets('le client ouvre sa carte, ses achats et son partage', (t) async {
     await ouvrir(t);
-    expect(find.text('0 sur 2'), findsOneWidget);
+    expect(find.text('sur 2 tampons'), findsOneWidget);
     expect(find.byTooltip('Ouvrir la caisse'), findsNothing);
     await toucher(t, find.text('Marché Horizon'));
     await toucher(t, find.text('Mes achats ici', skipOffstage: false));
@@ -90,7 +90,7 @@ void main() {
     await toucher(t, find.text('Découvrir'));
     expect(find.text('Marché Horizon', skipOffstage: false), findsWidgets);
     await toucher(t, find.text('Cadeaux'));
-    expect(find.textContaining('un cadeau', skipOffstage: false), findsWidgets);
+    expect(find.textContaining('Un cadeau', skipOffstage: false), findsWidgets);
     await toucher(t, find.text('Profil'));
     await toucher(t, find.text('Mes rappels'));
     expect(find.textContaining('Un cadeau vous attend', skipOffstage: false), findsOneWidget);
@@ -120,15 +120,16 @@ void main() {
     addTearDown(() => reponses['client GET /me/cards'] = cartes);
     await ouvrir(t, cartesDejaConnues: false);
     // première ouverture sans carte : initialise le suivi sans poser de question
-    expect(find.text('Partager votre prénom et votre sexe avec Marché Horizon ?'), findsNothing);
+    expect(find.text('Que voulez-vous partager avec Marché Horizon ?'), findsNothing);
     // la carte arrive ensuite (créée par le caissier), au rechargement
     reponses['client GET /me/cards'] = cartes;
     Kado.de(t.element(find.byType(Client))).aRelire.value++;
     await passer(t);
-    expect(find.text('Partager votre prénom et votre sexe avec Marché Horizon ?'), findsOneWidget);
-    await t.tap(find.text('Non merci'));
-    await passer(t);
-    expect(find.text('Partager votre prénom et votre sexe avec Marché Horizon ?'), findsNothing);
+    expect(find.text('Que voulez-vous partager avec Marché Horizon ?'), findsOneWidget);
+    // Rien n’est coché d’avance : partager demande un geste.
+    expect([for (final b in t.widgetList<SwitchListTile>(find.byType(SwitchListTile, skipOffstage: false))) b.value], [false, false]);
+    await toucher(t, find.text('Ne rien partager'));
+    expect(find.text('Que voulez-vous partager avec Marché Horizon ?'), findsNothing);
     await fermer(t);
   });
 

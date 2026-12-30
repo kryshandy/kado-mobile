@@ -49,3 +49,6 @@ app.*.map.json
 *.jks
 *.keystore
 /symboles/
+
+# Images de contrôle
+.apercu/

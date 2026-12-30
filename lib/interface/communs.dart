@@ -145,15 +145,18 @@ class Rangee extends StatelessWidget {
   }
 }
 
-class Pastille extends StatelessWidget {
-  const Pastille(this.commerce, {super.key, this.icone});
-  final Map commerce;
-  final IconData? icone;
+/// Un message bref qui répond à un geste, avec le nom de ce qu'on regarde.
+class Feuille extends StatelessWidget {
+  const Feuille({super.key, required this.enfants});
+  final List<Widget> enfants;
+  static Future<T?> montrer<T>(BuildContext context, WidgetBuilder contenu) => showModalBottomSheet<T>(
+        context: context, isScrollControlled: true, useSafeArea: true, showDragHandle: true, backgroundColor: Colors.white,
+        constraints: const BoxConstraints(maxWidth: 560), builder: contenu,
+      );
   @override
-  Widget build(BuildContext context) => CircleAvatar(
-        backgroundColor: Couleurs.lire(commerce['color']),
-        foregroundColor: Colors.white,
-        child: icone == null ? Text((commerce['name'] as String)[0], style: titre(16)) : Icon(icone, size: 20),
+  Widget build(BuildContext context) => SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(24, 0, 24, 24 + MediaQuery.paddingOf(context).bottom + MediaQuery.viewInsetsOf(context).bottom),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, spacing: 14, children: enfants),
       );
 }
 
@@ -181,8 +184,10 @@ class Qr extends StatelessWidget {
 
 /// Charge une adresse, garde la dernière copie pour le hors-ligne, et se tire vers le bas pour actualiser.
 class Lecture extends StatefulWidget {
-  const Lecture(this.chemin, {super.key, required this.montrer, this.toutes, this.entete});
+  const Lecture(this.chemin, {super.key, required this.montrer, this.toutes, this.entete, this.pied, this.depart});
   final String chemin;
+  final Widget? pied; // reste utilisable même si les données manquent
+  final dynamic depart; // ce que l'écran précédent connaît déjà : pas d'attente à l'ouverture
   final Widget? entete; // reste en place pendant que les données se chargent
   final List<Widget> Function(BuildContext context, dynamic donnees, Future<void> Function() recharger) montrer;
   final Duration? toutes;
@@ -191,7 +196,7 @@ class Lecture extends StatefulWidget {
 }
 
 class _LectureState extends State<Lecture> {
-  dynamic _donnees;
+  late dynamic _donnees = widget.depart;
   DateTime? _date;
   String? _erreur;
   late final Timer _minuterie;
@@ -238,6 +243,7 @@ class _LectureState extends State<Lecture> {
         if (attente) const Center(child: CircularProgressIndicator())
         else if (_donnees == null) Panneau(enfants: [Text(_erreur!), Bouton('Réessayer', genre: Genre.second, action: _charger)])
         else for (final e in widget.montrer(context, _donnees, _charger)) Padding(padding: const EdgeInsets.only(bottom: 14), child: e),
+        ?widget.pied,
       ]),
     );
   }

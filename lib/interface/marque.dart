@@ -65,7 +65,6 @@ final themeKado = () {
 Path _boucles() => Path()
   ..moveTo(37, 50)..cubicTo(37, 29, 52, 16, 82, 16)..cubicTo(82, 37, 66, 50, 37, 50)..close()
   ..moveTo(37, 50)..cubicTo(66, 50, 82, 63, 82, 84)..cubicTo(52, 84, 37, 71, 37, 50)..close();
-final _tampon = Path()..moveTo(2, 22)..cubicTo(2, 10, 9, 2, 22, 2)..cubicTo(22, 14, 14, 22, 2, 22)..close();
 
 class _Symbole extends CustomPainter {
   const _Symbole();
@@ -97,98 +96,6 @@ class Logo extends StatelessWidget {
       );
 }
 
-class _Ruban extends CustomPainter {
-  const _Ruban();
-  @override
-  void paint(Canvas canvas, Size size) {
-    final blanc = Paint()..color = Colors.white.withValues(alpha: .16);
-    canvas.clipRect(Offset.zero & size);
-    final e = size.height.clamp(0, 170) / 70;
-    canvas..translate(size.width - 62 * e, -15 * e)..scale(e);
-    canvas..drawRect(const Rect.fromLTRB(0, 0, 14, 999), blanc)..translate(-22, 0)..drawPath(_boucles(), blanc);
-  }
-
-  @override
-  bool shouldRepaint(_) => false;
-}
-
-class _Tampon extends CustomPainter {
-  const _Tampon(this.plein);
-  final bool plein;
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.scale(size.width / 24);
-    canvas.drawPath(_tampon, Paint()
-      ..color = plein ? Couleurs.orange : Colors.white
-      ..style = plein ? PaintingStyle.fill : PaintingStyle.stroke
-      ..strokeWidth = 1.8);
-  }
-
-  @override
-  bool shouldRepaint(_Tampon ancien) => ancien.plein != plein;
-}
-
-/// La carte de fidélité : la couleur du commerce, sa règle, et où en est le client.
-class Carte extends StatelessWidget {
-  const Carte({super.key, required this.commerce, this.programme, this.toucher});
-  final Map commerce;
-  final Map? programme;
-  final VoidCallback? toucher;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = programme;
-    final valeur = (p?['value'] ?? 0) as num, suite = (p?['next'] ?? 1) as num;
-    const blanc = TextStyle(color: Colors.white);
-    return Semantics(
-      button: toucher != null,
-      child: Material(
-        color: Couleurs.lire(commerce['color']),
-        borderRadius: BorderRadius.circular(18),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: toucher,
-          child: CustomPaint(
-            painter: const _Ruban(),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 156),
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(commerce['name'], style: titre(18, couleur: Colors.white)),
-                    const SizedBox(height: 4),
-                    Padding(padding: const EdgeInsets.only(right: 90), child: Text(souder(p?['text'] ?? 'Pas encore de règle de fidélité'), style: blanc)),
-                  ]),
-                  if (p != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 18),
-                      child: LayoutBuilder(builder: (context, limites) {
-                        final avancee = p['unit'] == 'STAMPS' && suite <= 10
-                            ? Wrap(spacing: 6, runSpacing: 6, children: [for (var i = 0; i < suite; i++) CustomPaint(size: const Size.square(20), painter: _Tampon(i < valeur))])
-                            : ClipRRect(
-                                borderRadius: BorderRadius.circular(99),
-                                child: LinearProgressIndicator(value: (valeur / suite).clamp(0, 1).toDouble(), minHeight: 8, color: Couleurs.orange, backgroundColor: Colors.white30),
-                              );
-                        final ecrit = '${nombre(valeur)} sur ${nombre(suite)}';
-                        final total = Text(ecrit, style: blanc.copyWith(fontWeight: FontWeight.w600));
-                        // Un grand montant ou un texte agrandi passe sous la barre, au lieu de sortir de la carte.
-                        if (ecrit.length * MediaQuery.textScalerOf(context).scale(9) > limites.maxWidth * .6) {
-                          return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [avancee, total]);
-                        }
-                        return Row(spacing: 14, children: [Expanded(child: avancee), total]);
-                      }),
-                    ),
-                ]),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 // --- Écritures ---
 
 /// « 12 500 » ne doit pas se couper entre deux lignes.
@@ -201,3 +108,6 @@ String jour(String iso) => switch (DateTime.parse(iso).toLocal()) { final d => '
 String telephone(String n) => n.replaceFirstMapped(RegExp(r'^\+237(\d)(\d\d)(\d\d)(\d\d)(\d\d)$'), (m) => '${m[1]} ${m[2]} ${m[3]} ${m[4]} ${m[5]}');
 String heure(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 String quand(String iso) => '${jour(iso)} à ${heure(DateTime.parse(iso).toLocal())}';
+
+/// « une coiffure offerte » devient « Une coiffure offerte ».
+String phrase(String t) => t.isEmpty ? t : t[0].toUpperCase() + t.substring(1);

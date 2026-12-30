@@ -5,6 +5,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../coeur/jetons.dart';
 import 'marque.dart';
+import 'mouvement.dart';
 
 /// Lit un seul code Kado du bon type, puis s'arrête.
 class Scanner extends StatefulWidget {
@@ -63,11 +64,58 @@ class _ScannerState extends State<Scanner> {
                   )),
                 ),
               ),
-              Padding(padding: const EdgeInsets.all(44), child: DecoratedBox(decoration: BoxDecoration(border: Border.all(color: Couleurs.orange, width: 4), borderRadius: BorderRadius.circular(18)))),
+              const Padding(padding: EdgeInsets.all(40), child: _Viseur()),
               Positioned(right: 12, bottom: 12, child: IconButton.filled(onPressed: _camera.toggleTorch, tooltip: 'Lampe', icon: const Icon(Icons.flashlight_on_outlined))),
             ]),
           ),
         ),
         Semantics(liveRegion: true, child: Text(_refus ?? widget.consigne, textAlign: TextAlign.center, style: TextStyle(color: _refus == null ? Couleurs.gris : Couleurs.rouge))),
       ]);
+}
+
+/// Quatre coins de ruban, et une ligne qui passe tant que rien n'est lu.
+class _Viseur extends StatefulWidget {
+  const _Viseur();
+  @override
+  State<_Viseur> createState() => _ViseurState();
+}
+
+class _ViseurState extends State<_Viseur> with SingleTickerProviderStateMixin {
+  late final _temps = AnimationController(vsync: this, duration: const Duration(milliseconds: 2200));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    calme(context) ? _temps.stop() : _temps.repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _temps.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(child: CustomPaint(painter: _Coins(_temps)));
+}
+
+class _Coins extends CustomPainter {
+  _Coins(this.temps) : super(repaint: temps);
+  final Animation<double> temps;
+  @override
+  void paint(Canvas c, Size t) {
+    final trait = Paint()..color = Couleurs.orange..style = PaintingStyle.stroke..strokeWidth = 6..strokeCap = StrokeCap.round;
+    final l = t.width * .2;
+    for (final (x, y, sx, sy) in [(0.0, 0.0, 1.0, 1.0), (t.width, 0.0, -1.0, 1.0), (0.0, t.height, 1.0, -1.0), (t.width, t.height, -1.0, -1.0)]) {
+      c..save()..translate(x, y)..scale(sx, sy);
+      c.drawPath(Path()..moveTo(0, l)..lineTo(0, 18)..quadraticBezierTo(0, 0, 18, 0)..lineTo(l, 0), trait);
+      c.restore();
+    }
+    if (temps.status == AnimationStatus.dismissed || !temps.isAnimating) return;
+    final y = 16 + (t.height - 32) * Curves.easeInOut.transform(temps.value);
+    c.drawLine(Offset(14, y), Offset(t.width - 14, y), Paint()..color = Couleurs.orange.withValues(alpha: .7)..strokeWidth = 2);
+  }
+
+  @override
+  bool shouldRepaint(_Coins a) => false;
 }

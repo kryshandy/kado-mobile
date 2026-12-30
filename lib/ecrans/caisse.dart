@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../coeur/api.dart';
 import '../coeur/veille.dart' show nouvelIdentifiant;
 import '../interface/communs.dart';
 import '../interface/marque.dart';
+import '../interface/mouvement.dart';
+import '../interface/papier.dart';
 import '../interface/scanner.dart';
 
 class Caisse extends StatefulWidget {
@@ -133,10 +136,10 @@ class _CaisseState extends State<Caisse> {
     final gain = (v['resultat']?['programs'] as List?)?.where((p) => p['gained'] > 0).firstOrNull;
     final (titreBilan, detail) = switch (v['etat']) {
       'REFUSEE' => ('Points non ajoutés', v['resultat']['message'] as String),
-      'ENVOYEE' => (gain == null ? 'Achat enregistré, sans point' : '${unites(gain['gained'], gain['unit'])} pour ${v['resultat']['client']}', 'Achat de ${fcfa(_montant)}'),
+      'ENVOYEE' => (gain == null ? 'Achat enregistré, sans point' : bilanGain(gain, v['resultat']['client']), 'Achat de ${fcfa(_montant)}'),
       _ => ('Vente gardée', 'Le client recevra ses points au retour du réseau.'),
     };
-    if (mounted) await _page('Caisse', [Text(titreBilan, textAlign: TextAlign.center, style: titre(26)), Text(detail, textAlign: TextAlign.center)]);
+    if (mounted) await _page('Caisse', [_Bilan(titreBilan, detail, reussi: v['etat'] == 'ENVOYEE')]);
     _fini();
   }
 
@@ -150,16 +153,8 @@ class _CaisseState extends State<Caisse> {
       throw e.horsReseau ? const ErreurKado('HORS_RESEAU', 'Remettre un cadeau demande du réseau, pour qu’il ne serve qu’une fois.') : e;
     }
     if (!mounted) return;
-    final plafond = r['reward']['maxDiscountAmount'];
-    await _page('Cadeau à remettre', [
-      Text(r['reward']['label'], textAlign: TextAlign.center, style: titre(28)),
-      if (plafond != null) Text('Sans dépasser ${fcfa(plafond)}.', textAlign: TextAlign.center),
-      const Text('Le cadeau est réservé pendant 10 minutes.', textAlign: TextAlign.center),
-      Builder(builder: (context) => Bouton('Cadeau remis au client', genre: Genre.accent, action: () async {
-            await session.api.appeler('POST', '/cashier/rewards/${r['rewardId']}/deliver');
-            if (context.mounted) Navigator.pop(context);
-          })),
-    ], bouton: 'Annuler');
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _Remise(r['rewardId'].toString(), r['reward'], montant: _montant)));
+    _fini();
   }
 
   Future<void> _autoriser() async {
@@ -228,9 +223,15 @@ class _CaisseState extends State<Caisse> {
       );
 
   void _taper(String t) => setState(() {
+        HapticFeedback.selectionClick();
         _montant = t.isEmpty ? _montant ~/ 10 : int.parse('$_montant$t').clamp(0, 10000000);
         _achat = null;
       });
+
+  List<Widget> _secondaires(bool actif) => [
+        Bouton('Scanner le client', genre: Genre.second, icone: Icons.qr_code_scanner, action: _montant == 0 || !actif ? null : _client),
+        Bouton('Remettre un cadeau', genre: Genre.second, icone: Icons.card_giftcard, action: actif ? _cadeau : null),
+      ];
 
   @override
   Widget build(BuildContext context) {
@@ -267,8 +268,9 @@ class _CaisseState extends State<Caisse> {
             ],
           ),
           Bouton('Afficher le code', genre: Genre.accent, icone: Icons.qr_code_2, action: _montant == 0 || !actif ? null : _afficher),
-          Bouton('Scanner le client', genre: Genre.second, icone: Icons.qr_code_scanner, action: _montant == 0 || !actif ? null : _client),
-          Bouton('Remettre un cadeau', genre: Genre.second, icone: Icons.card_giftcard, action: actif ? _cadeau : null),
+          if (place(context) >= 340)
+            Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [for (final b in _secondaires(actif)) Expanded(child: b)])
+          else ..._secondaires(actif),
           if (_autorisee)
             Text('Caisse « ${_caisse!['nom']} », prête sans réseau.', textAlign: TextAlign.center, style: const TextStyle(color: Couleurs.gris, fontSize: 13))
           else if (_lue && _gerant)
@@ -291,13 +293,12 @@ class _EcranTicket extends StatefulWidget {
 
 class _EcranTicketState extends State<_EcranTicket> {
   Timer? _minuterie;
-  bool _recu = false;
+  Map? _recu; // le bilan du serveur, dès que le client a scanné
   bool _chargement = false;
 
   @override
   void initState() {
     super.initState();
-    _verifier();
     _minuterie = Timer.periodic(const Duration(seconds: 3), (_) => _verifier());
   }
 
@@ -308,13 +309,13 @@ class _EcranTicketState extends State<_EcranTicket> {
   }
 
   Future<void> _verifier() async {
-    if (_recu || _chargement) return;
+    if (_recu != null || _chargement) return;
     _chargement = true;
     try {
-      final session = context.getInheritedWidgetOfExactType<Kado>()!.notifier!;
-      final r = await session.api.appeler('GET', '/cashier/tickets/${widget.ticketId}');
+      final r = await context.getInheritedWidgetOfExactType<Kado>()!.notifier!.api.appeler('GET', '/cashier/tickets/${widget.ticketId}');
       if (mounted && r is Map && r['used'] == true) {
-        setState(() => _recu = true);
+        HapticFeedback.mediumImpact();
+        setState(() => _recu = r);
         _minuterie?.cancel();
       }
     } on ErreurKado catch (_) {
@@ -324,37 +325,160 @@ class _EcranTicketState extends State<_EcranTicket> {
     }
   }
 
+  Future<void> _annuler() async {
+    try {
+      await context.getInheritedWidgetOfExactType<Kado>()!.notifier!.api.appeler('DELETE', '/cashier/tickets/${widget.ticketId}');
+    } on ErreurKado catch (e) {
+      if (e.code == 'TICKET_USED') return _verifier(); // le client a été plus rapide : on montre son bilan
+      if (e.horsReseau) throw const ErreurKado('HORS_RESEAU', 'Pas de réseau. Le code s’arrête seul au bout de 10 minutes.');
+      rethrow;
+    }
+    if (mounted) {
+      annoncer(context, 'Code annulé. Il ne donne plus rien.');
+      Navigator.pop(context);
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Titre('Faites scanner ce code')),
-        body: ListView(
-          padding: marges(context, cote: 20, haut: 20),
-          children: [
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 18, children: [
-              FittedBox(fit: BoxFit.scaleDown, child: Text(fcfa(widget.montant), style: titre(34))),
-              if (_recu)
-                Semantics(
-                  liveRegion: true,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 22),
-                    decoration: BoxDecoration(color: Couleurs.vert, borderRadius: BorderRadius.circular(28)),
-                    child: Column(spacing: 8, children: [
-                      const Icon(Icons.check_circle, color: Colors.white, size: 44),
-                      Text('Points re\u00e7us', textAlign: TextAlign.center, style: titre(28, couleur: Colors.white)),
-                      const Text('Le client a bien re\u00e7u ses points.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white)),
-                    ]),
-                  ),
-                )
-              else ...[
-                Qr(widget.qr, sens: 'Code du ticket \u00e0 scanner par le client'),
-                Text(widget.fin, textAlign: TextAlign.center, style: const TextStyle(color: Couleurs.gris)),
-                const Text('En attente du scan du client...', textAlign: TextAlign.center, style: TextStyle(color: Couleurs.gris)),
-              ],
-              Bouton(_recu ? 'Client suivant' : 'Fermer', action: () => Navigator.pop(context)),
-            ]),
+  Widget build(BuildContext context) {
+    final recu = _recu, gain = (recu?['programs'] as List?)?.where((p) => p['gained'] > 0).firstOrNull;
+    return Scaffold(
+      appBar: AppBar(title: Titre(recu == null ? 'Faites scanner ce code' : 'Achat compté')),
+      body: ListView(padding: marges(context, cote: 20, haut: 20), children: [
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 18, children: [
+          if (recu != null)
+            _Bilan(gain == null ? 'Achat enregistré, sans point' : bilanGain(gain, recu['client'] ?? 'le client'), 'Achat de ${fcfa(widget.montant)}')
+          else ...[
+            FittedBox(fit: BoxFit.scaleDown, child: Text(fcfa(widget.montant), style: titre(34))),
+            Qr(widget.qr, sens: 'Code du ticket à scanner par le client'),
+            Text(widget.fin, textAlign: TextAlign.center, style: const TextStyle(color: Couleurs.gris)),
+            const Text('En attente du scan du client…', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w500)),
           ],
+          Bouton('Client suivant', action: () => Navigator.pop(context)),
+          if (recu == null) Bouton('Annuler ce code', genre: Genre.danger, action: _annuler),
+        ]),
+      ]),
+    );
+  }
+}
+
+String bilanGain(Map gain, String client) => '${unites(gain['gained'], gain['unit'])} pour $client';
+
+/// Un résultat lisible à un mètre, pour la caisse.
+class _Bilan extends StatelessWidget {
+  const _Bilan(this.quoi, this.detail, {this.reussi = true});
+  final String quoi, detail;
+  final bool reussi;
+  @override
+  Widget build(BuildContext context) => Semantics(
+        liveRegion: true,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 22),
+          decoration: BoxDecoration(color: reussi ? Couleurs.vert : Couleurs.sable, borderRadius: BorderRadius.circular(24)),
+          child: Column(spacing: 10, children: [
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: .4, end: 1), duration: duree(context, 420), curve: ressort,
+              builder: (_, t, enfant) => Transform.scale(scale: t, child: enfant),
+              child: Icon(reussi ? Icons.check_circle : Icons.info_outline, color: reussi ? Couleurs.orange : Couleurs.ambre, size: 56),
+            ),
+            Text(quoi, textAlign: TextAlign.center, style: titre(26, couleur: reussi ? Colors.white : Couleurs.encre)),
+            Text(detail, textAlign: TextAlign.center, style: TextStyle(color: reussi ? Colors.white : Couleurs.encre)),
+          ]),
         ),
       );
+}
+
+/// Un cadeau à remettre. Kado calcule la remise, et se ferme tout seul si le client confirme de son côté.
+class _Remise extends StatefulWidget {
+  const _Remise(this.id, this.cadeau, {required this.montant});
+  final String id;
+  final Map cadeau;
+  final int montant;
+  @override
+  State<_Remise> createState() => _RemiseState();
+}
+
+class _RemiseState extends State<_Remise> {
+  late final _achat = TextEditingController(text: widget.montant == 0 ? '' : '${widget.montant}');
+  Timer? _minuterie;
+  bool _remis = false, _chargement = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _minuterie = Timer.periodic(const Duration(seconds: 3), (_) => _suivre());
+  }
+
+  @override
+  void dispose() {
+    _minuterie?.cancel();
+    _achat.dispose();
+    super.dispose();
+  }
+
+  void _fin() {
+    if (!mounted) return;
+    _minuterie?.cancel();
+    HapticFeedback.mediumImpact();
+    setState(() => _remis = true);
+  }
+
+  Future<void> _suivre() async {
+    if (_remis || _chargement) return;
+    _chargement = true;
+    try {
+      final r = await context.getInheritedWidgetOfExactType<Kado>()!.notifier!.api.appeler('GET', '/cashier/rewards/${widget.id}');
+      if (r is Map && r['status'] == 'USED') _fin();
+    } on ErreurKado catch (_) {
+      // Le bouton reste là : la caisse peut confirmer elle-même.
+    } finally {
+      _chargement = false;
+    }
+  }
+
+  /// La remise à faire sur ce montant, ou rien si le cadeau n'est pas un pourcentage.
+  int? get _remise {
+    final c = widget.cadeau, achat = int.tryParse(_achat.text) ?? 0;
+    if (c['type'] != 'PERCENT_DISCOUNT' || c['value'] == null || achat == 0) return null;
+    final calcul = achat * (c['value'] as num) ~/ 100, plafond = c['maxDiscountAmount'] as int?;
+    return plafond == null ? calcul : min(calcul, plafond);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.cadeau, plafond = c['maxDiscountAmount'], remise = _remise;
+    return Scaffold(
+      appBar: AppBar(title: Titre(_remis ? 'Cadeau remis' : 'Cadeau à remettre')),
+      body: ListView(padding: marges(context, cote: 20, haut: 20), children: [
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 16, children: [
+          if (_remis) ...[
+            _Bilan(phrase(c['label']), 'Ce cadeau est utilisé. Il ne peut plus servir.'),
+            Bouton('Client suivant', action: () => Navigator.pop(context)),
+          ] else ...[
+            const Center(child: Noeud(Couleurs.surOrange, taille: 120)),
+            Text(souder(phrase(c['label'])), textAlign: TextAlign.center, style: titre(28)),
+            if (plafond != null) Text('Remise maximum : ${fcfa(plafond)}', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600)),
+            if (c['type'] == 'PERCENT_DISCOUNT') ...[
+              TextField(
+                controller: _achat, keyboardType: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(8)],
+                onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Montant de l’achat, en FCFA'),
+              ),
+              if (remise != null) Panneau(couleur: Couleurs.menthe, enfants: [
+                Rangee(titre: 'Remise', fin: Text(fcfa(remise), style: titre(17))),
+                Rangee(titre: 'À payer', fin: Text(fcfa(int.parse(_achat.text) - remise), style: titre(17, couleur: Couleurs.vert))),
+              ]),
+            ],
+            const Text('Il est réservé pendant 10 minutes.', textAlign: TextAlign.center, style: TextStyle(color: Couleurs.gris)),
+            Bouton('Cadeau remis au client', genre: Genre.accent, action: () async {
+              await context.getInheritedWidgetOfExactType<Kado>()!.notifier!.api.appeler('POST', '/cashier/rewards/${widget.id}/deliver');
+              _fin();
+            }),
+            Bouton('Pas maintenant', genre: Genre.second, action: () => Navigator.pop(context)),
+          ],
+        ]),
+      ]),
+    );
+  }
 }
 
 class _Touche extends StatelessWidget {

@@ -55,6 +55,7 @@ void main() {
   final boutique = (reponses['client GET /shops'] as List).first as Map;
 
   late Set<String> defauts;
+  var scanne = false; // le client a scanné le ticket de la caisse
   late Session session;
 
   setUpAll(() async {
@@ -79,10 +80,13 @@ void main() {
             {...achat, 'amount': 1250000, 'gains': [{'value': -1250000, 'unit': 'CUMULATIVE_AMOUNT'}]},
             {...achat, 'kind': 'PURCHASE', 'amount': 12500, 'offline': true, 'reason': '', 'gains': [{'value': 25, 'unit': 'POINTS'}]},
           ]},
-        'GET /shops' => [{...boutique, 'name': nom, 'offers': [regle]}, {...boutique, 'id': 'm2'}],
+        'GET /shops' => [{...boutique, 'name': nom, 'offers': [regle]}, {...boutique, 'id': 'm3', 'name': 'Salon Élégance', 'sector': 'coiffure', 'gifts': ['une coiffure offerte'], 'stores': [
+            {'id': 's3', 'name': 'Salon Élégance', 'address': 'Carrefour Bastos', 'latitude': 3.892, 'longitude': 11.512, 'phone': '+237677000000', 'hours': 'Du lundi au samedi, de 8 h à 19 h'}]}],
         'GET /me/devices' => [{'id': 'x', 'label': 'Kado, Samsung Galaxy A05s', 'createdAt': '2026-12-19T23:38:48Z', 'revokedAt': null}],
         'GET /me/reminders' => {...reponses['client GET /me/reminders'] as Map, 'frequency': 'MONTHLY', 'nearby': true},
-        'POST /cashier/rewards' => {'rewardId': 'r1', 'reward': {'label': cadeau['label'], 'maxDiscountAmount': 1500000}},
+        'POST /cashier/rewards' => {'rewardId': 'r1', 'reward': {'label': cadeau['label'], 'type': 'PERCENT_DISCOUNT', 'value': 30, 'maxDiscountAmount': 1500000}},
+        'GET /cashier/tickets/{}' => reponses['commerce GET /cashier/tickets/{}${scanne ? ' (scanné)' : ''}'],
+        'POST /me/cards' => {'newCard': true},
         'POST /auth/code' || 'PATCH /me/reminders' => {'ok': true},
         _ => reponses['client $chemin'] ?? reponses['commerce $chemin'],
       };
@@ -108,7 +112,7 @@ void main() {
       {'n': 2, 'a': 1250000, 't': 1766200000, 'etat': 'REFUSEE', 'resultat': {'message': 'Cet appareil a été bloqué par un responsable.'}},
     ]});
     session = Session(Api(coffre, adresse: 'http://essai', client: MockClient((d) async {
-      final chemin = d.url.path.replaceFirst('/api/v1', '').replaceFirstMapped(RegExp(r'(shops|rewards)/[^/]+'), (m) => '${m[1]}/{}');
+      final chemin = d.url.path.replaceFirst('/api/v1', '').replaceFirstMapped(RegExp(r'(shops|rewards)/[^/]+'), (m) => '${m[1]}/{}').replaceFirst(RegExp(r'tickets/[^/]+'), 'tickets/{}');
       final corps = repondre('${d.method} $chemin');
       return corps == null ? reponse({'error': {'code': 'NOT_FOUND', 'message': 'Introuvable.'}}, 404) : reponse(corps);
     })), FauxSysteme()..accorde = (notifications: false, heureExacte: false, position: false, precise: true))
@@ -149,7 +153,7 @@ void main() {
       final place = MatrixUtils.transformRect(p.getTransformTo(null), Offset.zero & p.size);
       if (place.left < -1 || place.right > ecran.width + 1) defaut('sort de l’écran');
       if (element.findAncestorWidgetOfExactType<AppBar>() != null && (place.top < _barreHaut - 1 || place.bottom > _barreHaut + kToolbarHeight + 1)) defaut('sort de la barre du haut');
-      if (bas && place.bottom > ecran.height - _barreBas + 1 && element.findAncestorWidgetOfExactType<NavigationBar>() == null) defaut('reste sous les boutons du téléphone');
+      if (bas && place.bottom > ecran.height - _barreBas + 1 && element.findAncestorWidgetOfExactType<Onglets>() == null) defaut('reste sous les boutons du téléphone');
     }
     for (final qr in find.byType(Qr).evaluate()) {
       if (qr.size!.height > ecran.height - _barreHaut - _barreBas - kToolbarHeight) defauts.add('$page : le code QR ne tient pas entier à l’écran');
@@ -249,6 +253,21 @@ void main() {
         await clavier(t, true);
         mesurer(t, 'découvrir, clavier');
         await clavier(t, false);
+        await toucher(t, find.bySemanticsLabel(RegExp('^Salon Élégance, ')));
+        mesurer(t, 'découvrir, boutique choisie');
+        await toucher(t, find.byTooltip('Agrandir le plan'));
+        mesurer(t, 'grand plan');
+        await toucher(t, find.bySemanticsLabel(RegExp('^Salon Élégance, ')));
+        mesurer(t, 'grand plan, boutique choisie');
+        await retour(t);
+        await toucher(t, find.descendant(of: find.byType(Panneau), matching: find.text('Salon Élégance')));
+        await examiner(t, 'page de la boutique');
+        await toucher(t, find.text('Ajouter la carte'));
+        await examiner(t, 'carte ajoutée');
+        await toucher(t, find.text('Continuer'));
+        await examiner(t, 'première question de partage');
+        await toucher(t, find.text('Ne rien partager'));
+        await retour(t);
         await toucher(t, find.byIcon(Icons.qr_code_scanner));
         await examiner(t, 'scanner');
         await finir(t);
@@ -287,6 +306,12 @@ void main() {
         await examiner(t, 'caisse');
         await toucher(t, find.text('Afficher le code'));
         await examiner(t, 'code du ticket');
+        scanne = true;
+        await t.pump(const Duration(seconds: 3));
+        await passer(t);
+        expect(find.text('Achat compté'), findsOneWidget);
+        await examiner(t, 'ticket scanné');
+        scanne = false;
         await retour(t);
         await toucher(t, find.textContaining('refusée'));
         await examiner(t, 'ventes gardées');
@@ -303,6 +328,9 @@ void main() {
         t.widget<Scanner>(find.byType(Scanner)).lu('R2.a');
         await passer(t);
         await examiner(t, 'cadeau à remettre');
+        expect(find.text('375\u00a0000\u00a0FCFA', skipOffstage: false), findsWidgets);
+        await toucher(t, find.text('Cadeau remis au client'));
+        await examiner(t, 'cadeau remis');
         await retour(t);
         await toucher(t, find.byIcon(Icons.arrow_drop_down));
         mesurer(t, 'choix du commerce');
@@ -319,6 +347,12 @@ void main() {
         ouvrirPage(t.element(find.byType(Client)), Scaffold(body: ListView(children: [Gain(gain)])));
         await passer(t);
         await examiner(t, 'résultat du scan');
+        await toucher(t, find.text('Ouvrir mon cadeau'));
+        mesurer(t, 'cadeau emballé');
+        await t.tap(find.text('Touchez pour ouvrir'));
+        await t.pump();
+        await t.pump(const Duration(seconds: 3));
+        await examiner(t, 'cadeau ouvert');
         await finir(t);
       });
     }

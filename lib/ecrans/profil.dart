@@ -5,6 +5,7 @@ import 'dart:convert';
 import '../coeur/api.dart';
 import '../interface/communs.dart';
 import '../interface/marque.dart';
+import '../interface/papier.dart';
 import 'rappels.dart';
 
 const _groupes = [
@@ -54,7 +55,7 @@ class _PartageState extends State<Partage> {
           if (vu['sex'] != null && vu['sex'] != '') vu['sex'] == 'F' ? 'femme' : 'homme',
         ].join(', ');
         return [
-          Panneau(couleur: Couleurs.lire(widget.commerce['color']), enfants: [
+          Panneau(couleur: Palette.de(widget.commerce).fonce, enfants: [
             Text('${widget.commerce['name']} vous voit ainsi', style: const TextStyle(color: Colors.white)),
             Semantics(liveRegion: true, child: Panneau(enfants: [
               Rangee(debut: CircleAvatar(backgroundColor: Couleurs.vert, foregroundColor: Colors.white, child: Text((vu['label'] as String)[0])), titre: vu['label'], sous: details.isNotEmpty ? details : (choix['FIRST_NAME'] == true || choix['LAST_NAME'] == true) ? 'Rien d’autre sur vous' : 'Rien de personnel'),
@@ -93,7 +94,7 @@ class _Partages extends StatelessWidget {
               const Text('Par défaut, une boutique ne connaît qu’un numéro de client et vos achats chez elle.', style: TextStyle(color: Couleurs.gris)),
               Panneau(enfants: [
                 if (cartes.isEmpty) const Text('Aucune boutique pour le moment.'),
-                for (final c in cartes) Rangee(debut: Pastille(c['merchant']), titre: c['merchant']['name'], toucher: () => ouvrirPage(context, Partage(c['merchant']))),
+                for (final c in cartes) Rangee(debut: Vignette(c['merchant'], taille: 44), titre: c['merchant']['name'], toucher: () => ouvrirPage(context, Partage(c['merchant']))),
               ]),
             ]),
       );
@@ -126,12 +127,16 @@ class Profil extends StatelessWidget {
     final session = Kado.de(context);
     final moi = session.moi!;
     final nom = [moi['firstName'], moi['lastName']].where((n) => (n ?? '') != '').join(' ');
-    return Lecture('/me/devices', montrer: (context, appareils, recharger) => [
+    return Lecture('/me/devices',
+        // Sans réseau, seule la liste des appareils manque : le reste du profil et la déconnexion restent là.
+        entete: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 14, children: [
           Panneau(toucher: () => ouvrirPage(context, const _Informations()), enfants: [
             Rangee(debut: const CircleAvatar(backgroundColor: Couleurs.menthe, foregroundColor: Couleurs.vert, child: Icon(Icons.person)), titre: nom.isEmpty ? 'Mes informations' : nom, sous: telephone(moi['phone']), fin: const Icon(Icons.chevron_right)),
           ]),
           Panneau(toucher: () => ouvrirPage(context, const Rappels()), enfants: const [Rangee(debut: Icon(Icons.notifications_none), titre: 'Mes rappels', sous: 'Quand et pour quoi vous prévenir', fin: Icon(Icons.chevron_right))]),
           Panneau(toucher: () => ouvrirPage(context, const _Partages()), enfants: const [Rangee(debut: Icon(Icons.lock_outline), titre: 'Ce que je partage', sous: 'Vous choisissez pour chaque boutique', fin: Icon(Icons.chevron_right))]),
+        ]),
+        montrer: (context, appareils, recharger) => [
           Panneau(enfants: [
             Text('Mes appareils', style: Theme.of(context).textTheme.titleMedium),
             const Text('Téléphone perdu ? Bloquez-le. Tous vos appareils devront alors se reconnecter avec un code.', style: TextStyle(color: Couleurs.gris, fontSize: 13)),
@@ -158,6 +163,8 @@ class Profil extends StatelessWidget {
               ]),
             ),
           ]),
+        ],
+        pied: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 14, children: [
           Bouton('Copier toutes mes données', genre: Genre.second, icone: Icons.copy_all_outlined, action: () async {
             final donnees = await session.api.appeler('GET', '/me/export');
             await Clipboard.setData(ClipboardData(text: const JsonEncoder.withIndent('  ').convert(donnees)));
@@ -165,7 +172,7 @@ class Profil extends StatelessWidget {
           }),
           Bouton('Me déconnecter', genre: Genre.second, action: session.quitter),
           Bouton('Supprimer mon compte', genre: Genre.danger, action: () => _supprimer(context)),
-        ]);
+        ]));
   }
 }
 
