@@ -517,7 +517,7 @@ class _CadeauState extends State<Cadeau> {
       body: _recu
           ? Center(child: SingleChildScrollView(child: _fete(context)))
           // On guette le scan de la caisse.
-          : Lecture('/me/cards', toutes: _code == null ? null : const Duration(seconds: 3), montrer: (context, cartes, _) {
+          : Lecture('/me/cards', toutes: _code == null && !_scanne ? null : const Duration(seconds: 3), montrer: (context, cartes, _) {
               final c = cadeauxDe(cartes).where((c) => c['id'] == widget.id).firstOrNull;
               if (c == null && _scanne) {
                 // La caisse avait scanné, puis le cadeau est parti : elle vient de confirmer la remise.
@@ -529,7 +529,11 @@ class _CadeauState extends State<Cadeau> {
                 return [const SizedBox(height: 60), _fete(context)];
               }
               if (c == null) return const [Vide('Ce cadeau n’est plus disponible', 'Il a été utilisé, ou sa date est passée.')];
-              final reserve = _scanne = c['status'] == 'RESERVED';
+              final reserve = c['status'] == 'RESERVED';
+              if (reserve != _scanne) {
+                _scanne = reserve;
+                WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() {}); }); // la lecture accélère ou ralentit
+              }
               return [
                 if (_code == null || reserve)
                   ClipRRect(borderRadius: BorderRadius.circular(20), child: SizedBox(height: 132, child: Stack(alignment: Alignment.center, children: [

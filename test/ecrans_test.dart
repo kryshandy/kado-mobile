@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' show ClientException;
 import 'package:http/testing.dart';
 import 'package:kado/coeur/api.dart';
 import 'package:kado/coeur/session.dart';
@@ -18,6 +19,7 @@ import 'outils.dart';
 void main() {
   final Map reponses = jsonDecode(File('contrats/reponses.json').readAsStringSync());
   final inconnues = <String>[];
+  final change = <String, dynamic Function()>{}; // réponses qui évoluent pendant un essai
 
   Future<void> passer(WidgetTester t) async {
     for (var i = 0; i < 5; i++) {
@@ -33,9 +35,11 @@ void main() {
     addTearDown(t.view.reset);
     addTearDown(t.platformDispatcher.clearAllTestValues);
     inconnues.clear();
+    change.clear();
     final session = Session(Api(CoffreMemoire(), adresse: 'http://essai', client: MockClient((d) async {
-      final chemin = d.url.path.replaceFirst('/api/v1', '').replaceFirstMapped(RegExp(r'(shops|rewards)/[^/]+'), (m) => '${m[1]}/{}');
-      final corps = reponses['$qui ${d.method} $chemin'];
+      final chemin = d.url.path.replaceFirst('/api/v1', '').replaceFirstMapped(RegExp(r'(shops|rewards|tickets)/[^/]+'), (m) => '${m[1]}/{}');
+      final cle = '$qui ${d.method} $chemin';
+      final corps = change[cle]?.call() ?? reponses[cle];
       if (corps == null) inconnues.add('$qui ${d.method} $chemin');
       return corps == null ? reponse({'error': {'code': 'NOT_FOUND', 'message': 'Introuvable.'}}, 404) : reponse(corps);
     })))
@@ -163,6 +167,50 @@ void main() {
     expect(find.text('125\u00a0008\u00a0FCFA', skipOffstage: false), findsOneWidget);
     expect(ecart(), avant);
     expect(find.bySemanticsLabel(RegExp('Montant.*Travailler', dotAll: true)), findsNothing);
+    await fermer(t);
+  });
+
+  testWidgets('un code n’est dit expiré que si le serveur confirme que personne ne l’a scanné', (t) async {
+    const suivi = 'commerce GET /cashier/tickets/{}';
+    Future<void> afficher() async {
+      await ouvrir(t, qui: 'commerce');
+      await toucher(t, find.text('5'));
+      await toucher(t, find.text('Afficher le code'));
+      expect(find.byType(Qr), findsOneWidget);
+    }
+
+    // Scanné pendant une coupure de la caisse : dix minutes plus tard, on ne propose pas de refaire un code.
+    await afficher();
+    change[suivi] = () => throw ClientException('coupé');
+    await t.pump(const Duration(minutes: 10));
+    await passer(t);
+    expect(find.byType(Qr), findsNothing);
+    expect(find.text('Vérification en attente'), findsOneWidget);
+    change[suivi] = () => reponses['$suivi (scanné)'];
+    await t.pump(const Duration(seconds: 3));
+    await passer(t);
+    expect(find.text('Achat compté'), findsOneWidget);
+    await fermer(t);
+
+    await afficher();
+    await t.pump(const Duration(minutes: 10));
+    await passer(t);
+    expect(find.text('Ce code a expiré'), findsOneWidget);
+    await fermer(t);
+  });
+
+  testWidgets('un cadeau déjà scanné par la caisse se met à jour, même en revenant sur la page', (t) async {
+    await ouvrir(t);
+    final cartes = jsonDecode(jsonEncode(reponses['client GET /me/cards'])) as List;
+    final cadeau = (cartes.first['rewards'] as List).first as Map..['status'] = 'RESERVED';
+    change['client GET /me/cards'] = () => cartes;
+    ouvrirPage(t.element(find.byType(Client)), Cadeau(cadeau['id']));
+    await passer(t);
+    expect(find.text('J’ai reçu mon cadeau'), findsOneWidget);
+    (cartes.first['rewards'] as List).clear(); // la caisse confirme la remise
+    await t.pump(const Duration(seconds: 3));
+    await passer(t);
+    expect(find.text('Bon cadeau !'), findsOneWidget);
     await fermer(t);
   });
 }

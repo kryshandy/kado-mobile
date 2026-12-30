@@ -294,7 +294,7 @@ class _EcranTicket extends StatefulWidget {
 class _EcranTicketState extends State<_EcranTicket> {
   Timer? _minuterie;
   Map? _recu; // le bilan du serveur, dès que le client a scanné
-  bool _chargement = false, _expire = false;
+  bool _chargement = false, _passe = false, _expire = false;
   Timer? _limite;
 
   @override
@@ -302,8 +302,9 @@ class _EcranTicketState extends State<_EcranTicket> {
     super.initState();
     // Compté ici : l'horloge de la caisse peut être fausse.
     _limite = Timer(const Duration(minutes: 10), () {
-      _minuterie?.cancel();
-      if (_recu == null) setState(() => _expire = true);
+      if (_recu != null) return;
+      setState(() => _passe = true);
+      _verifier();
     });
     _minuterie = Timer.periodic(const Duration(seconds: 3), (_) => _verifier());
   }
@@ -318,11 +319,16 @@ class _EcranTicketState extends State<_EcranTicket> {
   Future<void> _verifier() async {
     if (_recu != null || _chargement || !auPremierPlan) return;
     _chargement = true;
+    final passe = _passe;
     try {
       final r = await context.getInheritedWidgetOfExactType<Kado>()!.notifier!.api.appeler('GET', '/cashier/tickets/${widget.ticketId}');
       if (mounted && r is Map && r['used'] == true) {
         HapticFeedback.mediumImpact();
         setState(() => _recu = r);
+        _minuterie?.cancel();
+      } else if (mounted && passe) {
+        // Seule une réponse demandée après l'échéance prouve que personne n'a scanné à temps.
+        setState(() => _expire = true);
         _minuterie?.cancel();
       }
     } on ErreurKado catch (_) {
@@ -351,13 +357,15 @@ class _EcranTicketState extends State<_EcranTicket> {
   Widget build(BuildContext context) {
     final recu = _recu, gain = (recu?['programs'] as List?)?.where((p) => p['gained'] > 0).firstOrNull;
     return Scaffold(
-      appBar: AppBar(title: Titre(recu != null ? 'Achat compté' : _expire ? 'Code expiré' : 'Faites scanner ce code')),
+      appBar: AppBar(title: Titre(recu != null ? 'Achat compté' : _passe ? 'Code expiré' : 'Faites scanner ce code')),
       body: ListView(padding: marges(context, cote: 20, haut: 20), children: [
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 18, children: [
           if (recu != null)
             _Bilan(gain == null ? 'Achat enregistré, sans point' : bilanGain(gain, recu['client'] ?? 'le client'), 'Achat de ${fcfa(widget.montant)}')
           else if (_expire)
-            const _Bilan('Ce code a expiré', 'Il ne donne plus rien. Tapez de nouveau le montant pour en afficher un autre.', reussi: false)
+            const _Bilan('Ce code a expiré', 'Personne ne l’a scanné. Tapez de nouveau le montant pour en afficher un autre.', reussi: false)
+          else if (_passe)
+            const _Bilan('Vérification en attente', 'Le client a peut-être scanné à temps. Attendez le réseau avant de refaire un code.', reussi: false)
           else ...[
             FittedBox(fit: BoxFit.scaleDown, child: Text(fcfa(widget.montant), style: titre(34))),
             Qr(widget.qr, sens: 'Code du ticket à scanner par le client'),
@@ -365,7 +373,7 @@ class _EcranTicketState extends State<_EcranTicket> {
             const Text('En attente du scan du client…', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w500)),
           ],
           Bouton('Client suivant', action: () => Navigator.pop(context)),
-          if (recu == null && !_expire) Bouton('Annuler ce code', genre: Genre.danger, action: _annuler),
+          if (recu == null && !_passe) Bouton('Annuler ce code', genre: Genre.danger, action: _annuler),
         ]),
       ]),
     );

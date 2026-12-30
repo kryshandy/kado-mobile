@@ -182,8 +182,8 @@ class Qr extends StatelessWidget {
   }
 }
 
-/// Écran éteint ou application derrière une autre : rien ne sert d'interroger le serveur.
-bool get auPremierPlan => (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) == AppLifecycleState.resumed;
+/// Écran éteint ou application derrière une autre : rien ne sert d'interroger le serveur. En écran partagé, on continue.
+bool get auPremierPlan => switch (WidgetsBinding.instance.lifecycleState) { AppLifecycleState.hidden || AppLifecycleState.paused || AppLifecycleState.detached => false, _ => true };
 
 /// Charge une adresse, garde la dernière copie pour le hors-ligne, et se tire vers le bas pour actualiser.
 class Lecture extends StatefulWidget {
