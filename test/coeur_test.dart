@@ -107,6 +107,15 @@ void main() {
       expect((await rouverte.caisse('m'))!['ventes'].every((v) => v['etat'] == 'ENVOYEE'), isTrue);
     });
 
+    test('le même code client ne sert pas pour deux ventes', () async {
+      final caisse = ouvrirApplication();
+      await caisse.autoriserCaisse('m', 'Comptoir');
+      await caisse.vendre(commerce: 'm', montant: 100, client: 'C2.a.b');
+      await expectLater(caisse.vendre(commerce: 'm', montant: 200, client: 'C2.a.b'), throwsA(isA<ErreurKado>().having((e) => e.code, 'code', 'CLIENT_CODE_USED')));
+      await caisse.vendre(commerce: 'm', montant: 200, client: 'C2.c.d');
+      expect([for (final v in (await caisse.caisse('m'))!['ventes']) v['n']], [1, 2]);
+    });
+
     test('une caisse bloquée le sait et garde ses refus', () async {
       final caisse = ouvrirApplication();
       await caisse.autoriserCaisse('m', 'Comptoir');

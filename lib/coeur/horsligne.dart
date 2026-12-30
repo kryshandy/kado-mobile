@@ -40,6 +40,10 @@ class HorsLigne {
 
   Future<Map<String, dynamic>> vendre({required String commerce, required int montant, String? matricule, String? client}) => _seul(() async {
         final c = (await caisse(commerce))!;
+        // Le serveur refuserait cette vente plus tard, une fois le client parti : on le dit tout de suite.
+        if (client != null && (c['ventes'] as List).any((v) => v['client'] == client)) {
+          throw const ErreurKado('CLIENT_CODE_USED', 'Ce code vient déjà de servir. Le client en montre un nouveau dans 30 secondes au plus.');
+        }
         final n = (c['dernier'] as int) + 1;
         final vente = <String, dynamic>{'n': n, 'a': montant, 't': maintenant(), 's': ?matricule, 'client': ?client, 'etat': 'A_ENVOYER'};
         // Le numéro et la vente sont gardés AVANT la signature : fermer l'application ne crée jamais deux ventes sous le même numéro.
