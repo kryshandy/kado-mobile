@@ -96,3 +96,31 @@ L'iPhone demande un Mac avec Xcode, ou un service de construction en ligne, et u
 ## Commits
 
 Une phrase qui commence par un verbe au présent : « Ajoute… », « Corrige… », « Documente… ». Un sujet par commit.
+
+## Publication automatique
+
+À chaque nouvelle version de `main`, GitHub lance les tests puis publie une release avec deux APK (`.github/workflows/publier.yml`). Un test en échec bloque la publication. Ces adresses donnent toujours la dernière version :
+
+- reliée au serveur : https://github.com/kryshandy/kado-mobile/releases/latest/download/Kado.apk
+- démonstration sans réseau : https://github.com/kryshandy/kado-mobile/releases/latest/download/Kado-Demo.apk
+
+Si le serveur change ses contrats, poussez `backend` avant `mobile` : les tests comparent les deux.
+
+### Clés de signature
+
+Android n'installe une mise à jour que si elle est signée avec la même clé. Les clés se posent dans GitHub : Settings, Secrets and variables, Actions, New repository secret.
+
+| Secret | Contenu |
+|---|---|
+| `CLE_KADO` | Le fichier `.jks` de l'application, converti en base64 |
+| `CLE_KADO_PROPRIETES` | Le contenu de `android/key.properties` |
+| `CLE_DEMO` | Le fichier `.jks` de la démonstration, converti en base64 |
+| `CLE_DEMO_PROPRIETES` | Le contenu du `key.properties` de la démonstration |
+
+Pour copier un fichier `.jks` en base64, dans PowerShell :
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("chemin\vers\cle.jks")) | Set-Clipboard
+```
+
+Sans ces secrets, l'APK porte une clé d'essai, différente à chaque version : il faut désinstaller l'ancienne avant d'installer la nouvelle. La release le signale.

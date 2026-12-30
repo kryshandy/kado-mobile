@@ -1,0 +1,103 @@
+# À chaque nouvelle version de main : tests, puis une release avec les deux APK.
+# Kado.apk est reliée au serveur en ligne. Kado-Demo.apk marche sans réseau et sans serveur (dossier demo).
+name: Tests et APK
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  FLUTTER: 3.44.4
+  KADO_API: https://kado-fidelite-api.onrender.com
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      # Les tests comparent alors nos contrats à ceux du serveur publié. En cas d'écart : pousser le serveur d'abord.
+      - run: git clone --quiet --depth 1 https://github.com/kryshandy/kado-backend.git ../backend
+      - name: Installer Flutter
+        run: |
+          git clone --quiet --depth 1 -b "$FLUTTER" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze --no-pub
+      - run: flutter test --no-pub
+      - name: Tester la démonstration
+        run: |
+          python3 demo/preparer.py ../kado-demo
+          cd ../kado-demo
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub test/demo_test.dart
+
+  publier:
+    needs: tests
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Installer Flutter
+        run: |
+          git clone --quiet --depth 1 -b "$FLUTTER" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Vérifier que le serveur répond à l'adresse de l'application
+        run: curl --fail --silent --show-error --max-time 90 --retry 5 --retry-all-errors "$KADO_API/health"
+      - run: python3 demo/preparer.py ../kado-demo
+      - name: Poser les clés de signature
+        env:
+          CLE_KADO: ${{ secrets.CLE_KADO }}
+          CLE_KADO_PROPRIETES: ${{ secrets.CLE_KADO_PROPRIETES }}
+          CLE_DEMO: ${{ secrets.CLE_DEMO }}
+          CLE_DEMO_PROPRIETES: ${{ secrets.CLE_DEMO_PROPRIETES }}
+        run: |
+          poser() { # nom, dossier android, clé en base64, contenu de key.properties
+            if [ -z "$3" ] || [ -z "$4" ]; then
+              echo "::warning::$1 : pas de clé dans les secrets GitHub, signature d'essai. L'APK ne pourra pas remplacer la version précédente."
+              printf '\n> **%s** est signée avec une clé d’essai, différente à chaque version : désinstallez l’ancienne avant de l’installer.\n' "$1" >> "$RUNNER_TEMP/avertissement.md"
+              return
+            fi
+            printf '%s' "$3" | base64 --decode > "$2/cle.jks"
+            { printf '%s\n' "$4" | tr -d '\r' | grep -v '^storeFile='; echo 'storeFile=cle.jks'; } > "$2/key.properties"
+          }
+          touch "$RUNNER_TEMP/avertissement.md"
+          poser Kado.apk android "$CLE_KADO" "$CLE_KADO_PROPRIETES"
+          poser Kado-Demo.apk ../kado-demo/android "$CLE_DEMO" "$CLE_DEMO_PROPRIETES"
+      - name: Fabriquer les deux APK
+        run: |
+          numero=$((100 + GITHUB_RUN_NUMBER)) # Android n'installe une mise à jour que si ce numéro augmente
+          mkdir ../apk
+          flutter build apk --release --build-number="$numero" --dart-define=KADO_API="$KADO_API"
+          mv build/app/outputs/flutter-apk/app-release.apk ../apk/Kado.apk
+          cd ../kado-demo
+          flutter build apk --release --build-number="$numero"
+          mv build/app/outputs/flutter-apk/app-release.apk ../apk/Kado-Demo.apk
+      - name: Vérifier les deux APK
+        run: |
+          aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -1)
+          "$aapt" dump badging ../apk/Kado.apk | grep "^package: name='cm.ngafrica.kado' "
+          "$aapt" dump badging ../apk/Kado-Demo.apk | grep "^package: name='cm.ngafrica.kado.demo.refonte' "
+          unzip -p ../apk/Kado.apk lib/arm64-v8a/libapp.so | grep -aq "$KADO_API"
+          ! "$aapt" dump permissions ../apk/Kado-Demo.apk | grep -q 'android.permission.INTERNET'
+      - name: Publier la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' pubspec.yaml)-$((100 + GITHUB_RUN_NUMBER))
+          cat demo/NOTES-VERSION.md "$RUNNER_TEMP/avertissement.md" > "$RUNNER_TEMP/notes.md"
+          gh release create "v$version" ../apk/Kado.apk ../apk/Kado-Demo.apk \
+            --target "$GITHUB_SHA" --title "Kado $version" --notes-file "$RUNNER_TEMP/notes.md" --latest
