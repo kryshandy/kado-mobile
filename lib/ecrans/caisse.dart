@@ -459,10 +459,13 @@ class _RemiseState extends State<_Remise> {
             Text(souder(phrase(c['label'])), textAlign: TextAlign.center, style: titre(28)),
             if (plafond != null) Text('Remise maximum : ${fcfa(plafond)}', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600)),
             if (c['type'] == 'PERCENT_DISCOUNT') ...[
-              TextField(
-                controller: _achat, keyboardType: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(8)],
-                onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Montant de l’achat, en FCFA'),
-              ),
+              MergeSemantics(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
+                const Text('Montant de l’achat, en FCFA', style: TextStyle(fontWeight: FontWeight.w500)),
+                TextField(
+                  controller: _achat, keyboardType: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(8)],
+                  onChanged: (_) => setState(() {}),
+                ),
+              ])),
               if (remise != null) Panneau(couleur: Couleurs.menthe, enfants: [
                 Rangee(titre: 'Remise', fin: Text(fcfa(remise), style: titre(17))),
                 Rangee(titre: 'À payer', fin: Text(fcfa(int.parse(_achat.text) - remise), style: titre(17, couleur: Couleurs.vert))),

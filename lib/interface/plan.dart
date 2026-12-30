@@ -36,7 +36,8 @@ class Vue {
     }
     final v = Vue((las.reduce(min) + las.reduce(max)) / 2, (los.reduce(min) + los.reduce(max)) / 2, 1);
     final large = (los.reduce(max) - los.reduce(min)) * v._est, haut = (las.reduce(max) - las.reduce(min)) * _kmParDegre;
-    return Vue(v.latitude, v.longitude, min((t.width - 90) / max(large, .2), (t.height - 100) / max(haut, .2)).clamp(8.0, 400.0));
+    final echelle = min((t.width - 90) / max(large, .2), (t.height - 142) / max(haut, .2)).clamp(8.0, 400.0);
+    return Vue(v.latitude - 21 / echelle / _kmParDegre, v.longitude, echelle); // le bas reste libre pour « Autour de moi »
   }
 }
 

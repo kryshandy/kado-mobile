@@ -101,6 +101,18 @@ void main() {
     await fermer(t);
   });
 
+  testWidgets('Découvrir montre aussi les commerces que le client n’a pas encore', (t) async {
+    final boutiques = reponses['client GET /shops'] as List;
+    reponses['client GET /shops'] = [...boutiques, {...boutiques.first as Map, 'id': 'autre', 'name': 'Boulangerie du Rond-point'}];
+    addTearDown(() => reponses['client GET /shops'] = boutiques);
+    await ouvrir(t);
+    await toucher(t, find.text('Découvrir'));
+    await t.scrollUntilVisible(find.text('Boulangerie du Rond-point'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('À découvrir', skipOffstage: false), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Déjà dans vos cartes'), 200, scrollable: find.byType(Scrollable).first);
+    await fermer(t);
+  });
+
   testWidgets('après un ticket ajouté tout seul, l’écran des cartes se relit', (t) async {
     final cartes = reponses['client GET /me/cards'];
     reponses['client GET /me/cards'] = [];

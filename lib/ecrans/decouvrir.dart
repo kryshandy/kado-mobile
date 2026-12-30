@@ -121,12 +121,20 @@ class _DecouvrirState extends State<Decouvrir> {
                 agrandir: () => ouvrirPage(context, _GrandPlan(visibles, ici: _ici, ajoutees: _ajoutees, ouvrir: _ouvrir)),
               ),
               if (_ici == null && localisable) const Text('Votre position reste sur votre téléphone.', style: TextStyle(color: Couleurs.gris, fontSize: 13)),
-              Panneau(enfants: [
-                for (final (i, (:b, :proche)) in trouvees.indexed) ...[
-                  if (i > 0) const Divider(height: 1, color: Couleurs.trait),
-                  _Ligne(b, lieu: _lieu(b, proche), ajoutee: _ajoutees.contains(b['id']), toucher: () => _ouvrir(b)),
+              // Tout l'annuaire, et d'abord ce que le client n'a pas encore.
+              for (final (titre, groupe) in [
+                ('À découvrir', [for (final t in trouvees) if (!_ajoutees.contains(t.b['id'])) t]),
+                ('Déjà dans vos cartes', [for (final t in trouvees) if (_ajoutees.contains(t.b['id'])) t]),
+              ])
+                if (groupe.isNotEmpty) ...[
+                  Text(titre, style: Theme.of(context).textTheme.titleLarge),
+                  Panneau(enfants: [
+                    for (final (i, (:b, :proche)) in groupe.indexed) ...[
+                      if (i > 0) const Divider(height: 1, color: Couleurs.trait),
+                      _Ligne(b, lieu: _lieu(b, proche), ajoutee: _ajoutees.contains(b['id']), toucher: () => _ouvrir(b)),
+                    ],
+                  ]),
                 ],
-              ]),
             ],
           ];
         });

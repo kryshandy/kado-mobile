@@ -189,7 +189,7 @@ class _CartesState extends State<_Cartes> {
           builder: (_, t) => (t.data ?? const []).isEmpty ? const SizedBox.shrink() : Avis(Icons.sync, '${t.data!.length > 1 ? '${t.data!.length} tickets gardés' : 'Un ticket gardé'} : à vérifier au retour du réseau.'),
         ),
         if (cadeaux.isNotEmpty)
-          Avis(Icons.card_giftcard, cadeaux.length > 1 ? '${cadeaux.length} cadeaux vous attendent' : '${cadeaux[0]['label']} ${chez(cadeaux[0]['commerce']['name'])}',
+          Avis(Icons.card_giftcard, cadeaux.length > 1 ? '${cadeaux.length} cadeaux vous attendent' : '${phrase(cadeaux[0]['label'])} ${chez(cadeaux[0]['commerce']['name'])}',
               toucher: () => ouvrirPage(context, const _PageCadeaux())),
         if (cartes.isNotEmpty && session.veille.proposer)
           Avis(Icons.notifications_none, 'Être prévenu avant qu’un cadeau expire', toucher: () => ouvrirPage(context, const Rappels())),
@@ -337,6 +337,17 @@ class _GainState extends State<Gain> {
     HapticFeedback.mediumImpact();
   }
 
+  Widget _titre(String? unite, num gagne) {
+    final style = titre(28, couleur: Couleurs.encre);
+    // Un grand montant ne se coupe pas : il rétrécit pour tenir sur sa ligne.
+    if (unite == 'CUMULATIVE_AMOUNT') return FittedBox(fit: BoxFit.scaleDown, child: Text('${fcfa(gagne)} comptés', style: style));
+    return Text(switch (unite) {
+      null => 'Achat enregistré',
+      'STAMPS' => gagne > 1 ? '${nombre(gagne)} tampons ajoutés' : 'Tampon ajouté',
+      _ => '${unites(gagne, 'POINTS')} ${gagne > 1 ? 'ajoutés' : 'ajouté'}',
+    }, style: style);
+  }
+
   @override
   Widget build(BuildContext context) {
     final gain = widget.gain, commerce = gain['merchant'] as Map, gagnes = gain['unlocked'] as List;
@@ -347,12 +358,7 @@ class _GainState extends State<Gain> {
     final num montre = complet ? p!['next'] : apres;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 14, children: [
       Semantics(liveRegion: true, child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
-        Text(switch (p?['unit']) {
-          null => 'Achat enregistré',
-          'STAMPS' => gagne > 1 ? '${nombre(gagne)} tampons ajoutés' : 'Tampon ajouté',
-          'POINTS' => '${unites(gagne, 'POINTS')} ${gagne > 1 ? 'ajoutés' : 'ajouté'}',
-          _ => '${fcfa(gagne)} comptés',
-        }, style: titre(28, couleur: Couleurs.encre)),
+        _titre(p?['unit'], gagne),
         Text(p == null ? 'Cet achat n’atteint pas la règle de ce commerce.' : phrase(chez(commerce['name'])), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
         Text('Achat de ${fcfa(gain['amount'])}, ${quand(gain['occurredAt'])}${gain['replayed'] == true ? '. Déjà compté : vous n’avez rien perdu.' : ''}', style: const TextStyle(color: Couleurs.gris)),
       ])),

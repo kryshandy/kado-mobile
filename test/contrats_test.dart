@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kado/interface/marque.dart';
+import 'package:kado/interface/papier.dart';
 
 String lire(String chemin) => File(chemin).readAsStringSync().replaceAll('\r\n', '\n');
 String nomDe(FileSystemEntity f) => f.uri.pathSegments.last;
@@ -69,6 +70,8 @@ void main() {
       'sable': Couleurs.sable, 'rose': Couleurs.rose, 'fond': Couleurs.fond, 'trait': Couleurs.trait,
     }, {for (final e in (c as Map).entries) if (e.key != 'carte') e.key: Couleurs.lire(e.value)});
   });
+
+  test('donne à chaque métier le même papier que le site', () => expect(papiers, jsonDecode(lire('contrats/marque.json'))['motifs']));
 
   final voisin = Directory('../backend/contrats');
   test('a la même copie que le serveur voisin', () {

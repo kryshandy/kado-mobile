@@ -151,7 +151,8 @@ void main() {
         if (hauts.length > 1) defaut('a un mot cassé : ${mot[0]}');
       }
       final place = MatrixUtils.transformRect(p.getTransformTo(null), Offset.zero & p.size);
-      if (place.left < -1 || place.right > ecran.width + 1) defaut('sort de l’écran');
+      final rangee = Scrollable.maybeOf(element, axis: Axis.horizontal) != null; // elle se fait glisser du doigt
+      if (!rangee && (place.left < -1 || place.right > ecran.width + 1)) defaut('sort de l’écran');
       if (element.findAncestorWidgetOfExactType<AppBar>() != null && (place.top < _barreHaut - 1 || place.bottom > _barreHaut + kToolbarHeight + 1)) defaut('sort de la barre du haut');
       if (bas && place.bottom > ecran.height - _barreBas + 1 && element.findAncestorWidgetOfExactType<Onglets>() == null) defaut('reste sous les boutons du téléphone');
     }
@@ -227,7 +228,7 @@ void main() {
         await examiner(t, 'mes cartes');
         await toucher(t, find.textContaining('cadeaux vous attendent'));
         await examiner(t, 'cadeaux');
-        await toucher(t, find.textContaining('un jus de'));
+        await toucher(t, find.textContaining('Un jus de'));
         await examiner(t, 'cadeau réservé');
         await retour(t);
         await toucher(t, find.textContaining('réduction sur tout'));
@@ -263,9 +264,9 @@ void main() {
         await toucher(t, find.descendant(of: find.byType(Panneau), matching: find.text('Salon Élégance')));
         await examiner(t, 'page de la boutique');
         await toucher(t, find.text('Ajouter la carte'));
-        await examiner(t, 'carte ajoutée');
+        await examiner(t, 'carte ajoutée', fenetre: true);
         await toucher(t, find.text('Continuer'));
-        await examiner(t, 'première question de partage');
+        await examiner(t, 'première question de partage', fenetre: true);
         await toucher(t, find.text('Ne rien partager'));
         await retour(t);
         await toucher(t, find.byIcon(Icons.qr_code_scanner));
@@ -326,6 +327,9 @@ void main() {
         await toucher(t, find.text('Remettre un cadeau'));
         await examiner(t, 'code du cadeau à scanner');
         t.widget<Scanner>(find.byType(Scanner)).lu('R2.a');
+        await passer(t);
+        await t.ensureVisible(find.byType(TextField).first);
+        await t.enterText(find.byType(TextField).first, '1250000');
         await passer(t);
         await examiner(t, 'cadeau à remettre');
         expect(find.text('375\u00a0000\u00a0FCFA', skipOffstage: false), findsWidgets);
