@@ -7,10 +7,24 @@ import 'package:http/testing.dart';
 import 'package:kado/coeur/api.dart';
 import 'package:kado/coeur/horsligne.dart';
 import 'package:kado/coeur/jetons.dart';
+import 'package:kado/coeur/session.dart';
 
 import 'outils.dart';
 
 void main() {
+  test('un code accepté juste avant une coupure n’est pas renvoyé', () async {
+    var entrees = 0, coupe = true;
+    final session = Session(Api(CoffreMemoire(), adresse: 'http://essai', client: MockClient((d) async {
+      if (d.url.path.endsWith('/auth/login')) return http.Response(jsonEncode({'access': 'a', 'refresh': 'r', 'n': ++entrees}), 200);
+      if (coupe || !d.url.path.endsWith('/me')) throw const SocketException('coupé');
+      return http.Response(jsonEncode({'id': 'u', 'phone': '+237690000002', 'firstName': 'Paul', 'jobs': []}), 200);
+    })));
+    await expectLater(session.connecter('+237690000002', '123456'), throwsA(isA<ErreurKado>()));
+    coupe = false;
+    await session.connecter('+237690000002', '123456');
+    expect(entrees, 1);
+  });
+
   final contrat = jsonDecode(File('contrats/ticket-hors-ligne.json').readAsStringSync());
   Map<String, dynamic>? lire(String jeton) => ouvrir(jeton, publique: contrat['clePublique'], chiffre: contrat['cleChiffrement']);
 

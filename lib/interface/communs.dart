@@ -68,14 +68,23 @@ class Bouton extends StatefulWidget {
 
 class _BoutonState extends State<Bouton> {
   bool _occupe = false;
+  Timer? _lent;
+
+  @override
+  void dispose() {
+    _lent?.cancel();
+    super.dispose();
+  }
 
   Future<void> _agir() async {
     setState(() => _occupe = true);
+    _lent = Timer(const Duration(seconds: 5), () { if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) annoncer(context, 'Kado se réveille. Cela peut prendre une minute.'); });
     try {
       await widget.action!();
     } on ErreurKado catch (e) {
       if (mounted) annoncer(context, e.message);
     } finally {
+      _lent?.cancel();
       if (mounted) setState(() => _occupe = false);
     }
   }
@@ -243,12 +252,19 @@ class _LectureState extends State<Lecture> {
     if (_enCours) { _encore = true; return; }
     _enCours = true;
     final session = context.getInheritedWidgetOfExactType<Kado>()!.notifier!;
+    // Le serveur peut dormir : si rien n'arrive en une seconde, on montre la dernière copie en attendant.
+    final secours = Timer(const Duration(seconds: 1), () async {
+      if (_donnees != null) return;
+      final copie = await session.api.copieDe(widget.chemin);
+      if (mounted && _enCours && _donnees == null && copie != null) setState(() { _donnees = copie.donnees; _date = copie.date; });
+    });
     try {
       final r = await session.api.lireAvecCopie(widget.chemin);
       if (mounted) setState(() { _donnees = r.donnees; _date = r.date; _erreur = null; });
     } on ErreurKado catch (e) {
       if (mounted) setState(() => _erreur = e.message);
     } finally {
+      secours.cancel();
       _enCours = false;
     }
     if (_encore) {

@@ -54,7 +54,8 @@ void main() {
   });
 
   test('propose chaque information que le client peut partager', () {
-    expect([for (final p in listes['partage']) if (!sources['lib/ecrans/profil.dart']!.contains("'$p'")) p], isEmpty);
+    const pasEncore = {'SMS', 'WHATSAPP'}; // le serveur les connaît, mais Kado n'en envoie pas : les proposer serait mentir
+    expect([for (final p in listes['partage']) if (!pasEncore.contains(p) && !sources['lib/ecrans/profil.dart']!.contains("'$p'")) p], isEmpty);
   });
 
   test('connaît chaque fréquence, et chaque événement d’activité', () {

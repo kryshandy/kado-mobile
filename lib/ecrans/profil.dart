@@ -18,8 +18,7 @@ const _groupes = [
   ]),
   ('Pour vous écrire', [
     ('NOTIFICATIONS', 'Notifications', 'Rappels et cadeaux qui expirent'),
-    ('SMS', 'SMS', 'Kado l’envoie, votre numéro reste caché'),
-    ('WHATSAPP', 'WhatsApp', 'Kado l’envoie, votre numéro reste caché'),
+    // SMS et WHATSAPP restent cachés tant que Kado n'en envoie pas.
   ]),
 ];
 

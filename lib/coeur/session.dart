@@ -38,9 +38,13 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  String? _accepte;
   Future<void> connecter(String telephone, String code) async {
-    await api.connecter(telephone, code);
+    // Un code ne sert qu'une fois : accepté, on ne le renvoie pas si la suite est coupée.
+    if (_accepte != '$telephone|$code') await api.connecter(telephone, code);
+    _accepte = '$telephone|$code';
     await _profil();
+    _accepte = null;
     unawaited(actualiser());
   }
 

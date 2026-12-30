@@ -47,8 +47,10 @@ class Api {
           'X-Kado-Merchant': ?commerce,
         });
       if (corps != null) demande.body = jsonEncode(corps);
-      // Un réseau trop lent vaut une absence de réseau.
-      reponse = await (() async => http.Response.fromStream(await _client.send(demande)))().timeout(const Duration(seconds: 8));
+      // Trop lent : même conduite que sans réseau. Mais le serveur peut dormir, et rien ne remplace sa réponse pour entrer : là, on attend son réveil.
+      reponse = await (() async => http.Response.fromStream(await _client.send(demande)))().timeout(Duration(seconds: chemin.startsWith('/auth/') || const {'/merchants', '/cashier/rewards'}.contains(chemin) ? 70 : 8));
+    } on TimeoutException catch (_) {
+      throw const ErreurKado('HORS_RESEAU', 'Kado met du temps à répondre. Réessayez dans un instant.');
     } catch (_) {
       throw const ErreurKado('HORS_RESEAU', 'Pas de réseau pour le moment.');
     }
@@ -125,17 +127,22 @@ class Api {
     return _envoyer(methode, chemin, corps);
   }
 
+  String _cleCopie(String chemin) => 'copie|${commerce ?? ''}|$chemin';
+  Future<({dynamic donnees, DateTime date})?> copieDe(String chemin) async {
+    final copie = await coffre.lire(_cleCopie(chemin));
+    return copie == null ? null : (donnees: copie['d'], date: DateTime.fromMillisecondsSinceEpoch(copie['t']));
+  }
+
   /// Lecture avec secours local : sans réseau, on rend la dernière copie et sa date.
   Future<({dynamic donnees, DateTime? date})> lireAvecCopie(String chemin) async {
-    final cle = 'copie|${commerce ?? ''}|$chemin';
     try {
       final donnees = await appeler('GET', chemin);
-      await coffre.ecrire(cle, {'d': donnees, 't': DateTime.now().millisecondsSinceEpoch});
+      await coffre.ecrire(_cleCopie(chemin), {'d': donnees, 't': DateTime.now().millisecondsSinceEpoch});
       return (donnees: donnees, date: null);
     } on ErreurKado catch (e) {
-      final copie = e.horsReseau ? await coffre.lire(cle) : null;
+      final copie = e.horsReseau ? await copieDe(chemin) : null;
       if (copie == null) rethrow;
-      return (donnees: copie['d'], date: DateTime.fromMillisecondsSinceEpoch(copie['t']));
+      return copie;
     }
   }
 }

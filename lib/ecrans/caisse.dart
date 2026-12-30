@@ -78,6 +78,7 @@ class _CaisseState extends State<Caisse> {
       fin = 'Valable jusqu\u2019\u00e0 ${heure(DateTime.parse(r['expiresAt']).toLocal())}.';
     } on ErreurKado catch (e) {
       if (!e.horsReseau) rethrow;
+      if (!_autorisee) throw ErreurKado(e.code, '${e.message} Pour vendre pendant une coupure, autorisez d’abord cet appareil à travailler sans réseau.');
       qr = (await _signer())['jeton'];
       fin = 'Sans r\u00e9seau : le client a 3 jours pour l\u2019ajouter.';
     }
@@ -150,7 +151,7 @@ class _CaisseState extends State<Caisse> {
     try {
       r = await session.api.appeler('POST', '/cashier/rewards', {'token': jeton});
     } on ErreurKado catch (e) {
-      throw e.horsReseau ? const ErreurKado('HORS_RESEAU', 'Remettre un cadeau demande du réseau, pour qu’il ne serve qu’une fois.') : e;
+      throw e.horsReseau ? const ErreurKado('HORS_RESEAU', 'Remettre un cadeau demande du réseau, pour qu’il ne serve qu’une fois. S’il était déjà scanné, il revient dans 10 minutes.') : e;
     }
     if (!mounted) return;
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _Remise(r['rewardId'].toString(), r['reward'], montant: _montant)));
@@ -500,7 +501,14 @@ class _RemiseState extends State<_Remise> {
               await context.getInheritedWidgetOfExactType<Kado>()!.notifier!.api.appeler('POST', '/cashier/rewards/${widget.id}/deliver');
               _fin();
             }),
-            Bouton('Pas maintenant', genre: Genre.second, action: () => Navigator.pop(context)),
+            Bouton('Pas maintenant', genre: Genre.second, action: () async {
+              try {
+                await context.getInheritedWidgetOfExactType<Kado>()!.notifier!.api.appeler('DELETE', '/cashier/rewards/${widget.id}'); // le client retrouve son cadeau tout de suite
+              } on ErreurKado catch (_) {
+                // Sans réseau, la réservation tombe seule au bout de 10 minutes.
+              }
+              if (context.mounted) Navigator.pop(context);
+            }),
           ],
         ]),
       ]),

@@ -366,6 +366,7 @@ class _GainState extends State<Gain> {
       Semantics(liveRegion: true, child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
         _titre(p?['unit'], gagne),
         Text(p == null ? 'Cet achat n’atteint pas la règle de ce commerce.' : phrase(chez(commerce['name'])), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+        for (final autre in programmes.where((x) => x != p && x['gained'] > 0)) Text('${autre['name']} : + ${unites(autre['gained'], autre['unit'])}', style: const TextStyle(fontWeight: FontWeight.w600)),
         Text('Achat de ${fcfa(gain['amount'])}, ${quand(gain['occurredAt'])}${gain['replayed'] == true ? '. Déjà compté : vous n’avez rien perdu.' : ''}', style: const TextStyle(color: Couleurs.gris)),
       ])),
       if (p != null)

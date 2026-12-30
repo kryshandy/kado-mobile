@@ -17,6 +17,7 @@ class Connexion extends StatefulWidget {
 }
 
 class _ConnexionState extends State<Connexion> {
+  static const _sousLeChamp = EdgeInsets.fromLTRB(20, 20, 20, 110); // le bouton reste visible au-dessus du clavier
   final _numero = TextEditingController(), _code = TextEditingController();
   bool _envoye = false;
   Timer? _minuterie;
@@ -62,13 +63,13 @@ class _ConnexionState extends State<Connexion> {
                 Text(_envoye ? 'Envoyé au ${_numero.text}.' : 'Nous vous envoyons un code par SMS. Pas de mot de passe à retenir.', style: const TextStyle(color: Couleurs.gris)),
                 if (_envoye)
                   TextField(
-                    key: const ValueKey('code'), controller: _code, autofocus: true, maxLength: 6, keyboardType: TextInputType.number,
+                    key: const ValueKey('code'), scrollPadding: _sousLeChamp, controller: _code, autofocus: true, maxLength: 6, keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly], autofillHints: const [AutofillHints.oneTimeCode],
                     style: titre(24).copyWith(letterSpacing: 6), decoration: const InputDecoration(labelText: 'Code à 6 chiffres', counterText: ''),
                   )
                 else
                   TextField(
-                    key: const ValueKey('numero'), controller: _numero, keyboardType: TextInputType.phone, autofillHints: const [AutofillHints.telephoneNumber],
+                    key: const ValueKey('numero'), scrollPadding: _sousLeChamp, controller: _numero, keyboardType: TextInputType.phone, autofillHints: const [AutofillHints.telephoneNumber],
                     decoration: const InputDecoration(labelText: 'Numéro', hintText: '6 91 23 45 67'),
                   ),
                 if (_envoye) ...[
